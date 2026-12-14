@@ -69,4 +69,3 @@ jobs:
             release/${{ github.ref_name }}/QMX_FT8_CW_CardputerAdv_${{ github.ref_name }}.bin
             release/${{ github.ref_name }}/build_info.txt
             release/${{ github.ref_name }}/src_${{ github.ref_name }}.zip
-            release/latest/QMX_FT8_CW_CardputerAdv.bin
