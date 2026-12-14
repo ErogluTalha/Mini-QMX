@@ -6,6 +6,16 @@
 
 ---
 
+## Ekran Önizlemeleri *(240×135 IPS Simülasyonu)*
+
+| FT8 Modu (Waterfall + Auto-QSO + Worked-B4) | CW Modu (Decoder + Klavye Keyer / Pratik) |
+| :---: | :---: |
+| ![FT8 Mode](docs/screenshots/01_ft8_qso.png) | ![CW Mode](docs/screenshots/02_cw_decoder.png) |
+| **WSPR-2 Beacon Modu (Canlı TX & SWR)** | **Ayarlar Menüsü (SWR Guard & Hoparlör)** |
+| ![WSPR Mode](docs/screenshots/03_wspr_beacon.png) | ![Settings Menu](docs/screenshots/04_settings_menu.png) |
+
+---
+
 ## Özellikler
 
 - **Tek USB-C Kablo (ESP32-S3 USB-OTG Host):**
