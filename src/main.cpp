@@ -1,0 +1,757 @@
+#include <Arduino.h>
+#include <M5Cardputer.h>
+#include <string.h>
+#include <stdio.h>
+#include <ctype.h>
+
+#include "config.h"
+#include "app_state.h"
+#include "storage.h"
+#include "time_sync.h"
+#include "qmx_usb_host.h"
+#include "qmx_cat.h"
+#include "audio_dsp.h"
+#include "cw_engine.h"
+#include "ft8_engine.h"
+#include "wspr_engine.h"
+#include "ui_display.h"
+
+AppState g_app = {};
+
+void app_set_toast(const char* msg, uint32_t duration_ms) {
+    if (!msg) return;
+    app_state_lock();
+    strncpy(g_app.sync_status, msg, sizeof(g_app.sync_status) - 1);
+    g_app.sync_status[sizeof(g_app.sync_status) - 1] = '\0';
+    g_app.status_expire_ms = millis() + duration_ms;
+    g_app.ui_dirty = true;
+    app_state_unlock();
+}
+
+namespace {
+
+static uint32_t get_band_freq(uint8_t b, OpMode mode) {
+    if (b >= kNumBands) b = kDefaultBandIdx;
+    switch (mode) {
+        case OpMode::FT8:  return kBandPresets[b].ft8_hz;
+        case OpMode::FT4:  return kBandPresets[b].ft4_hz;
+        case OpMode::CW:   return kBandPresets[b].cw_hz;
+        case OpMode::WSPR: return kBandPresets[b].wspr_hz;
+    }
+    return kBandPresets[b].ft8_hz;
+}
+
+static void apply_band_and_mode(bool send_cat) {
+    app_state_lock();
+    uint8_t b    = g_app.cfg.band_idx;
+    OpMode  mode = g_app.cfg.mode;
+    uint32_t f   = get_band_freq(b, mode);
+    g_app.radio_freq_hz = f;
+    g_app.ui_dirty = true;
+    app_state_unlock();
+
+    ui_clear_waterfall();
+    if (!is_ftx_mode(mode)) {
+        ft8_engine_stop_tx();
+    } else {
+        ft8_engine_reconfigure_protocol(mode);
+    }
+    if (mode != OpMode::WSPR) {
+        wspr_engine_stop_tx();
+    }
+    if (mode == OpMode::CW) {
+        cw_engine_reset();
+    } else {
+        cw_engine_stop_practice();
+    }
+
+    if (send_cat && qmx_usb_is_cat_ready()) {
+        qmx_cat_set_mode(mode);
+        delay(20);
+        qmx_cat_set_freq(f);
+        if (mode == OpMode::CW) {
+            delay(20);
+            qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
+        }
+    }
+    storage_save_config(&g_app.cfg);
+}
+
+static void cycle_mode() {
+    app_state_lock();
+    uint8_t next = ((uint8_t)g_app.cfg.mode + 1U) % 4U;
+    g_app.cfg.mode = (OpMode)next;
+    OpMode m = g_app.cfg.mode;
+    app_state_unlock();
+
+    apply_band_and_mode(true);
+    const char* msg = (m == OpMode::FT8)  ? "Mode: FT8 (15s DIGI)" :
+                      (m == OpMode::FT4)  ? "Mode: FT4 (7.5s DIGI)" :
+                      (m == OpMode::CW)   ? "Mode: CW (Morse)" :
+                                            "Mode: WSPR-2 Beacon";
+    app_set_toast(msg, 1800);
+}
+
+static void open_edit_overlay(UiOverlay ov, const char* initial) {
+    app_state_lock();
+    g_app.overlay = ov;
+    strncpy(g_app.edit_buf, initial, sizeof(g_app.edit_buf) - 1);
+    g_app.edit_buf[sizeof(g_app.edit_buf) - 1] = '\0';
+    g_app.edit_len = (uint8_t)strlen(g_app.edit_buf);
+    g_app.ui_dirty = true;
+    app_state_unlock();
+}
+
+static void open_cw_log_overlay() {
+    app_state_lock();
+    g_app.cw_log_call[0] = '\0';
+    strcpy(g_app.cw_log_rst_s, "599");
+    strcpy(g_app.cw_log_rst_r, "599");
+    g_app.cw_log_field = 0;
+    g_app.overlay      = UiOverlay::CW_LOG_QSO;
+    g_app.ui_dirty     = true;
+    app_state_unlock();
+}
+
+static void open_view_log_overlay() {
+    ui_refresh_log_cache();
+    app_state_lock();
+    g_app.menu_cursor = 0;
+    g_app.overlay     = UiOverlay::VIEW_LOG;
+    g_app.ui_dirty    = true;
+    app_state_unlock();
+}
+
+static void commit_edit_overlay() {
+    UiOverlay ov = g_app.overlay;
+    char buf[24];
+    strncpy(buf, g_app.edit_buf, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    if (ov == UiOverlay::EDIT_CALLSIGN && strlen(buf) >= 3) {
+        for (size_t i = 0; buf[i]; ++i) buf[i] = (char)toupper((unsigned char)buf[i]);
+        app_state_lock();
+        strncpy(g_app.cfg.callsign, buf, sizeof(g_app.cfg.callsign) - 1);
+        g_app.cfg.callsign[sizeof(g_app.cfg.callsign) - 1] = '\0';
+        app_state_unlock();
+        storage_save_config(&g_app.cfg);
+        ft8_engine_build_tx_message();
+        app_set_toast("Callsign Saved!", 1800);
+    } else if (ov == UiOverlay::EDIT_GRID && strlen(buf) >= 4) {
+        buf[0] = (char)toupper((unsigned char)buf[0]);
+        buf[1] = (char)toupper((unsigned char)buf[1]);
+        buf[4] = '\0';
+        app_state_lock();
+        strncpy(g_app.cfg.grid, buf, sizeof(g_app.cfg.grid) - 1);
+        g_app.cfg.grid[sizeof(g_app.cfg.grid) - 1] = '\0';
+        app_state_unlock();
+        storage_save_config(&g_app.cfg);
+        ft8_engine_build_tx_message();
+        app_set_toast("Grid Saved!", 1800);
+    } else if (ov == UiOverlay::EDIT_TIME && strlen(buf) == 6) {
+        int hh = (buf[0] - '0') * 10 + (buf[1] - '0');
+        int mm = (buf[2] - '0') * 10 + (buf[3] - '0');
+        int ss = (buf[4] - '0') * 10 + (buf[5] - '0');
+        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+            time_sync_set_utc(hh, mm, ss, 0, false);
+            app_set_toast("Manual UTC Set!", 2000);
+        } else {
+            app_set_toast("Invalid HHMMSS!", 2000);
+        }
+    }
+    g_app.overlay  = UiOverlay::NONE;
+    g_app.ui_dirty = true;
+}
+
+static void handle_menu_select() {
+    switch (g_app.menu_cursor) {
+        case 0: open_edit_overlay(UiOverlay::EDIT_CALLSIGN, g_app.cfg.callsign); break;
+        case 1: open_edit_overlay(UiOverlay::EDIT_GRID, g_app.cfg.grid); break;
+        case 2:
+            g_app.overlay     = UiOverlay::SELECT_BAND;
+            g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+            break;
+        case 3:
+            g_app.overlay = UiOverlay::NONE;
+            cycle_mode();
+            break;
+        case 4:
+            ft8_engine_cycle_cq_modifier();
+            break;
+        case 5:
+            g_app.cfg.ft8_tx_even = !g_app.cfg.ft8_tx_even;
+            storage_save_config(&g_app.cfg);
+            app_set_toast(g_app.cfg.ft8_tx_even ? "Slot: EVEN" : "Slot: ODD", 1600);
+            break;
+        case 6:
+            g_app.cfg.ft8_auto_seq = !g_app.cfg.ft8_auto_seq;
+            storage_save_config(&g_app.cfg);
+            app_set_toast(g_app.cfg.ft8_auto_seq ? "Auto-QSO: ON" : "Auto-QSO: OFF", 1600);
+            break;
+        case 7: {
+            // Cycle SWR Guard: 2.00 -> 2.50 -> 3.00 -> OFF -> 2.00
+            uint16_t cur = g_app.cfg.swr_limit_x100;
+            uint16_t nxt = (cur == 200) ? 250 : (cur == 250) ? 300 : (cur == 300) ? 0 : 200;
+            g_app.cfg.swr_limit_x100 = nxt;
+            storage_save_config(&g_app.cfg);
+            char st[28];
+            if (nxt > 0) snprintf(st, sizeof(st), "SWR Guard: %u.%02u:1", (unsigned)(nxt / 100), (unsigned)(nxt % 100));
+            else         snprintf(st, sizeof(st), "SWR Guard: OFF");
+            app_set_toast(st, 1800);
+            break;
+        }
+        case 8: {
+            if (g_app.cfg.spk_volume < 32)       g_app.cfg.spk_volume = 64;
+            else if (g_app.cfg.spk_volume < 96)  g_app.cfg.spk_volume = 128;
+            else if (g_app.cfg.spk_volume < 160) g_app.cfg.spk_volume = 192;
+            else if (g_app.cfg.spk_volume < 224) g_app.cfg.spk_volume = 255;
+            else                                 g_app.cfg.spk_volume = 0;
+            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+            storage_save_config(&g_app.cfg);
+            cw_engine_beep(70);
+            char vt[28];
+            snprintf(vt, sizeof(vt), "Spk Vol: %u%%", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
+            app_set_toast(vt, 1500);
+            break;
+        }
+        case 9:
+            g_app.overlay = UiOverlay::NONE;
+            qmx_cat_sync_time_from_qmx();
+            break;
+        case 10:
+            g_app.overlay = UiOverlay::NONE;
+            ft8_engine_apply_auto_dt();
+            break;
+        case 11: {
+            int hh, mm, ss, ms;
+            time_sync_get_hms(&hh, &mm, &ss, &ms);
+            char tbuf[8];
+            snprintf(tbuf, sizeof(tbuf), "%02d%02d%02d", hh, mm, ss);
+            open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
+            break;
+        }
+        case 12:
+            open_cw_log_overlay();
+            break;
+        case 13:
+            open_view_log_overlay();
+            break;
+        case 14:
+            g_app.overlay     = UiOverlay::CW_MACROS;
+            g_app.menu_cursor = 0;
+            break;
+        case 15:
+            g_app.overlay = UiOverlay::HELP;
+            break;
+        case 16:
+        default:
+            g_app.overlay = UiOverlay::NONE;
+            break;
+    }
+    g_app.ui_dirty = true;
+}
+
+static void handle_cw_log_input(const Keyboard_Class::KeysState& st, char first_ch) {
+    if (st.tab || first_ch == '.') {
+        g_app.cw_log_field = (uint8_t)((g_app.cw_log_field + 1U) % 3U);
+        g_app.ui_dirty = true;
+        return;
+    }
+    if (first_ch == ';') {
+        g_app.cw_log_field = (uint8_t)((g_app.cw_log_field + 2U) % 3U);
+        g_app.ui_dirty = true;
+        return;
+    }
+    if (st.enter) {
+        if (strlen(g_app.cw_log_call) >= 3) {
+            storage_log_qso_adif(g_app.cw_log_call, "", g_app.radio_freq_hz,
+                                 "CW", g_app.cw_log_rst_s, g_app.cw_log_rst_r);
+            g_app.overlay = UiOverlay::NONE;
+        } else {
+            app_set_toast("Enter DX Callsign!", 1600);
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+
+    char*  target = (g_app.cw_log_field == 0) ? g_app.cw_log_call :
+                    (g_app.cw_log_field == 1) ? g_app.cw_log_rst_s : g_app.cw_log_rst_r;
+    size_t maxlen = (g_app.cw_log_field == 0) ? 10 : 4;
+    size_t len    = strlen(target);
+
+    if (st.del && len > 0) {
+        target[len - 1] = '\0';
+        g_app.ui_dirty = true;
+        return;
+    }
+    for (char c : st.word) {
+        if (len >= maxlen) break;
+        if (g_app.cw_log_field == 0) {
+            if (isalnum((unsigned char)c) || c == '/') {
+                target[len++] = (char)toupper((unsigned char)c);
+                target[len]   = '\0';
+            }
+        } else {
+            if (isdigit((unsigned char)c) || c == 'N') {
+                target[len++] = (char)toupper((unsigned char)c);
+                target[len]   = '\0';
+            }
+        }
+    }
+    g_app.ui_dirty = true;
+}
+
+static void handle_keyboard() {
+    M5Cardputer.update();
+
+    // Physical BtnA (G0) -> Quick QMX+ GPS Time Sync!
+    if (M5Cardputer.BtnA.wasPressed()) {
+        qmx_cat_sync_time_from_qmx();
+        return;
+    }
+
+    if (!M5Cardputer.Keyboard.isChange() || !M5Cardputer.Keyboard.isPressed()) {
+        return;
+    }
+
+    auto st = M5Cardputer.Keyboard.keysState();
+    bool fn = st.fn;
+    char first_ch = st.word.empty() ? 0 : st.word[0];
+    bool is_esc   = (first_ch == '`' || first_ch == '~' || (fn && first_ch == '`'));
+
+    // --- Modal Overlay Input Handling ---
+    if (g_app.overlay != UiOverlay::NONE) {
+        if (is_esc) {
+            g_app.overlay  = UiOverlay::NONE;
+            g_app.ui_dirty = true;
+            return;
+        }
+
+        if (g_app.overlay == UiOverlay::HELP) {
+            if (st.enter || first_ch != 0) {
+                g_app.overlay  = UiOverlay::NONE;
+                g_app.ui_dirty = true;
+            }
+            return;
+        }
+
+        if (g_app.overlay == UiOverlay::CW_LOG_QSO) {
+            handle_cw_log_input(st, first_ch);
+            return;
+        }
+
+        if (g_app.overlay == UiOverlay::EDIT_CALLSIGN ||
+            g_app.overlay == UiOverlay::EDIT_GRID ||
+            g_app.overlay == UiOverlay::EDIT_TIME) {
+            if (st.enter) {
+                commit_edit_overlay();
+                return;
+            }
+            if (st.del && g_app.edit_len > 0) {
+                g_app.edit_buf[--g_app.edit_len] = '\0';
+                g_app.ui_dirty = true;
+                return;
+            }
+            for (char c : st.word) {
+                if (g_app.overlay == UiOverlay::EDIT_TIME) {
+                    if (isdigit((unsigned char)c) && g_app.edit_len < 6) {
+                        g_app.edit_buf[g_app.edit_len++] = c;
+                        g_app.edit_buf[g_app.edit_len]   = '\0';
+                    }
+                } else if (g_app.overlay == UiOverlay::EDIT_GRID) {
+                    if (isalnum((unsigned char)c) && g_app.edit_len < 4) {
+                        g_app.edit_buf[g_app.edit_len++] = (char)toupper((unsigned char)c);
+                        g_app.edit_buf[g_app.edit_len]   = '\0';
+                    }
+                } else {
+                    if ((isalnum((unsigned char)c) || c == '/') && g_app.edit_len < 10) {
+                        g_app.edit_buf[g_app.edit_len++] = (char)toupper((unsigned char)c);
+                        g_app.edit_buf[g_app.edit_len]   = '\0';
+                    }
+                }
+            }
+            g_app.ui_dirty = true;
+            return;
+        }
+
+        // Scrollable list overlays: MENU, SELECT_BAND, CW_MACROS, VIEW_LOG
+        if (first_ch == ';') {
+            if (g_app.menu_cursor > 0) g_app.menu_cursor--;
+            g_app.ui_dirty = true;
+            return;
+        }
+        if (first_ch == '.') {
+            g_app.menu_cursor++;
+            g_app.ui_dirty = true;
+            return;
+        }
+        if (st.enter) {
+            if (g_app.overlay == UiOverlay::MENU) {
+                handle_menu_select();
+            } else if (g_app.overlay == UiOverlay::SELECT_BAND) {
+                if (g_app.menu_cursor >= 0 && g_app.menu_cursor < (int)kNumBands) {
+                    g_app.cfg.band_idx = (uint8_t)g_app.menu_cursor;
+                    g_app.overlay = UiOverlay::NONE;
+                    apply_band_and_mode(true);
+                    char t[28];
+                    snprintf(t, sizeof(t), "Band: %s", kBandPresets[g_app.cfg.band_idx].name);
+                    app_set_toast(t, 1800);
+                }
+            } else if (g_app.overlay == UiOverlay::CW_MACROS) {
+                uint8_t idx = (uint8_t)g_app.menu_cursor;
+                g_app.overlay = UiOverlay::NONE;
+                if (g_app.cfg.mode != OpMode::CW) {
+                    g_app.cfg.mode = OpMode::CW;
+                    apply_band_and_mode(true);
+                }
+                cw_engine_send_macro(idx);
+            } else if (g_app.overlay == UiOverlay::VIEW_LOG) {
+                g_app.overlay  = UiOverlay::NONE;
+                g_app.ui_dirty = true;
+            }
+            return;
+        }
+        return;
+    }
+
+    // --- Main Screen Global Shortcuts ---
+    if (st.tab) {
+        cycle_mode();
+        return;
+    }
+
+    if (is_esc) {
+        if (g_app.ft8_tx_enabled || g_app.ft8_tx_active ||
+            g_app.wspr_tx_enabled || g_app.wspr_tx_active ||
+            g_app.radio_tx || g_app.cw_practice_active) {
+            if (g_app.cw_practice_active) {
+                cw_engine_stop_practice();
+                app_set_toast("CW Practice Stopped", 1500);
+            } else if (g_app.wspr_tx_enabled || g_app.wspr_tx_active) {
+                wspr_engine_stop_tx();
+            } else if (is_ftx_mode(g_app.cfg.mode)) {
+                ft8_engine_stop_tx();
+            } else {
+                qmx_cat_abort_cw();
+            }
+        } else {
+            g_app.overlay     = UiOverlay::MENU;
+            g_app.menu_cursor = 0;
+            g_app.ui_dirty    = true;
+        }
+        return;
+    }
+
+    // --- FT8 & FT4 Mode Keybindings ---
+    if (is_ftx_mode(g_app.cfg.mode)) {
+        if (st.enter) {
+            ft8_engine_reply_selected();
+            return;
+        }
+        char c = (char)tolower((unsigned char)first_ch);
+        switch (c) {
+            case 't':
+            case 'c':
+                ft8_engine_toggle_tx();
+                break;
+            case 'e':
+                g_app.cfg.ft8_tx_even = !g_app.cfg.ft8_tx_even;
+                storage_save_config(&g_app.cfg);
+                app_set_toast(g_app.cfg.ft8_tx_even ? "TX Slot: EVEN" : "TX Slot: ODD", 1800);
+                break;
+            case 'q':
+                ft8_engine_cycle_cq_modifier();
+                break;
+            case 'a':
+                ft8_engine_apply_auto_dt();
+                break;
+            case 'f': {
+                uint16_t best_hz = audio_dsp_find_clear_tx_hz(350, 2650);
+                g_app.cfg.ft8_tx_hz = best_hz;
+                storage_save_config(&g_app.cfg);
+                char ft[28];
+                snprintf(ft, sizeof(ft), "Clear TX -> %u Hz", (unsigned)best_hz);
+                app_set_toast(ft, 1800);
+                break;
+            }
+            case 'l':
+                open_view_log_overlay();
+                break;
+            case 'g':
+                qmx_cat_sync_time_from_qmx();
+                break;
+            case 's': {
+                float slot_s = (g_app.cfg.mode == OpMode::FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
+                time_sync_snap_slot(slot_s);
+                app_set_toast(g_app.cfg.mode == OpMode::FT4 ? "Clock Snapped 7.5s" : "Clock Snapped 15s", 1800);
+                break;
+            }
+            case '[':
+                time_sync_nudge_ms(-100);
+                app_set_toast("Clock -0.10s", 1200);
+                break;
+            case ']':
+                time_sync_nudge_ms(+100);
+                app_set_toast("Clock +0.10s", 1200);
+                break;
+            case 'b':
+                g_app.overlay     = UiOverlay::SELECT_BAND;
+                g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+                break;
+            case 'm':
+                g_app.overlay     = UiOverlay::MENU;
+                g_app.menu_cursor = 0;
+                break;
+            case '?':
+            case 'h':
+                g_app.overlay = UiOverlay::HELP;
+                break;
+            case 'x':
+                ft8_engine_clear_messages();
+                app_set_toast("RX Cleared", 1200);
+                break;
+            case ';':
+                if (g_app.ft8_selected_idx > 0) g_app.ft8_selected_idx--;
+                break;
+            case '.':
+                if (g_app.ft8_selected_idx + 1 < (int)g_app.ft8_msg_count) g_app.ft8_selected_idx++;
+                break;
+            case ',':
+                if (g_app.cfg.ft8_tx_hz > 250) g_app.cfg.ft8_tx_hz -= 25;
+                storage_save_config(&g_app.cfg);
+                break;
+            case '/':
+                if (g_app.cfg.ft8_tx_hz < 2750) g_app.cfg.ft8_tx_hz += 25;
+                storage_save_config(&g_app.cfg);
+                break;
+            case '-':
+                if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
+                storage_save_config(&g_app.cfg);
+                break;
+            case '=':
+                if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
+                storage_save_config(&g_app.cfg);
+                break;
+            default:
+                break;
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+
+    // --- WSPR Mode Keybindings ---
+    if (g_app.cfg.mode == OpMode::WSPR) {
+        char c = (char)tolower((unsigned char)first_ch);
+        switch (c) {
+            case 't':
+                wspr_engine_toggle_tx();
+                break;
+            case 'p':
+                wspr_engine_cycle_power();
+                storage_save_config(&g_app.cfg);
+                break;
+            case 'f': {
+                uint16_t best = audio_dsp_find_clear_tx_hz(1410, 1590);
+                g_app.cfg.wspr_tx_hz = best;
+                storage_save_config(&g_app.cfg);
+                char wt[28];
+                snprintf(wt, sizeof(wt), "WSPR Clear -> %u Hz", (unsigned)best);
+                app_set_toast(wt, 1800);
+                break;
+            }
+            case ',':
+                if (g_app.cfg.wspr_tx_hz > 1405) g_app.cfg.wspr_tx_hz -= 10;
+                storage_save_config(&g_app.cfg);
+                break;
+            case '/':
+                if (g_app.cfg.wspr_tx_hz < 1595) g_app.cfg.wspr_tx_hz += 10;
+                storage_save_config(&g_app.cfg);
+                break;
+            case 'b':
+                g_app.overlay     = UiOverlay::SELECT_BAND;
+                g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+                break;
+            case 'g':
+                qmx_cat_sync_time_from_qmx();
+                break;
+            case 'm':
+                g_app.overlay     = UiOverlay::MENU;
+                g_app.menu_cursor = 0;
+                break;
+            case 'l':
+                open_view_log_overlay();
+                break;
+            case 'h':
+            case '?':
+                g_app.overlay = UiOverlay::HELP;
+                break;
+            default:
+                break;
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+
+    // --- CW Mode Keybindings ---
+    if (fn) {
+        char c = (char)tolower((unsigned char)first_ch);
+        if (c >= '1' && c <= '4') {
+            cw_engine_send_macro((uint8_t)(c - '1'));
+        } else if (c == 'l') {
+            open_cw_log_overlay();
+        } else if (c == 'v') {
+            open_view_log_overlay();
+        } else if (c == 'b') {
+            g_app.overlay     = UiOverlay::SELECT_BAND;
+            g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+        } else if (c == 'g') {
+            qmx_cat_sync_time_from_qmx();
+        } else if (c == 'x') {
+            cw_engine_clear_rx();
+            app_set_toast("CW RX Cleared", 1200);
+        } else if (c == ';') {
+            if (g_app.cfg.cw_wpm + 2 <= CW_MAX_WPM) {
+                g_app.cfg.cw_wpm += 2;
+                qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
+                storage_save_config(&g_app.cfg);
+            }
+        } else if (c == '.') {
+            if (g_app.cfg.cw_wpm >= CW_MIN_WPM + 2) {
+                g_app.cfg.cw_wpm -= 2;
+                qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
+                storage_save_config(&g_app.cfg);
+            }
+        } else if (c == ',') {
+            if (g_app.cfg.cw_pitch_hz >= CW_MIN_PITCH_HZ + 25) {
+                g_app.cfg.cw_pitch_hz -= 25;
+                cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
+                storage_save_config(&g_app.cfg);
+            }
+        } else if (c == '/') {
+            if (g_app.cfg.cw_pitch_hz + 25 <= CW_MAX_PITCH_HZ) {
+                g_app.cfg.cw_pitch_hz += 25;
+                cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
+                storage_save_config(&g_app.cfg);
+            }
+        } else if (c == '-') {
+            if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
+        } else if (c == '=') {
+            if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
+        } else if (c == 'h') {
+            g_app.overlay = UiOverlay::HELP;
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+
+    // Normal CW Keyboard Typing -> TX Buffer -> Enter sends via QMX+ KY; or Speaker Practice
+    if (st.enter) {
+        if (g_app.cw_tx_len > 0) {
+            if (cw_engine_send_text(g_app.cw_tx_input)) {
+                g_app.cw_tx_len = 0;
+                g_app.cw_tx_input[0] = '\0';
+            }
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+    if (st.del && g_app.cw_tx_len > 0) {
+        g_app.cw_tx_input[--g_app.cw_tx_len] = '\0';
+        g_app.ui_dirty = true;
+        return;
+    }
+    for (char c : st.word) {
+        if (g_app.cw_tx_len < CW_TX_BUF_LEN - 1 && isprint((unsigned char)c)) {
+            g_app.cw_tx_input[g_app.cw_tx_len++] = (char)toupper((unsigned char)c);
+            g_app.cw_tx_input[g_app.cw_tx_len]   = '\0';
+        }
+    }
+    g_app.ui_dirty = true;
+}
+
+static void cat_poll_task(void* arg) {
+    while (true) {
+        qmx_cat_poll();
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+} // namespace
+
+void setup() {
+    auto cfg = M5.config();
+    cfg.internal_spk = true;  // ES8311 speaker / 3.5mm jack for offline CW Morse practice
+    cfg.internal_mic = false;
+    M5Cardputer.begin(cfg, true); // Cardputer-Adv TCA8418 I2C keyboard
+
+    g_app.mutex       = xSemaphoreCreateMutex();
+    g_app.battery_pct = (int8_t)M5Cardputer.Power.getBatteryLevel();
+
+    time_sync_init();
+    storage_init();
+    storage_load_config(&g_app.cfg);
+    M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+
+    g_app.radio_freq_hz = get_band_freq(g_app.cfg.band_idx, g_app.cfg.mode);
+
+    ui_init();
+
+    M5Cardputer.Display.fillScreen(COL_BG);
+    M5Cardputer.Display.setTextDatum(MC_DATUM);
+    M5Cardputer.Display.setTextSize(2);
+    M5Cardputer.Display.setTextColor(COL_CYAN, COL_BG);
+    M5Cardputer.Display.drawString("QMX+ FT8/CW", SCREEN_W / 2, 36);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(COL_TEXT, COL_BG);
+    M5Cardputer.Display.drawString("FT8 | FT4 | CW | WSPR  v" APP_VERSION, SCREEN_W / 2, 62);
+    M5Cardputer.Display.setTextColor(COL_GREEN, COL_BG);
+    M5Cardputer.Display.drawString("Init DSP, FTx, WSPR & USB Host...", SCREEN_W / 2, 86);
+
+    bool dsp_ok  = audio_dsp_init();
+    cw_engine_init();
+    bool ft8_ok  = ft8_engine_init();
+    wspr_engine_init();
+    qmx_cat_init();
+    bool usb_ok  = qmx_usb_host_init(audio_dsp_on_usb_audio, qmx_cat_on_rx_bytes);
+
+    xTaskCreatePinnedToCore(cat_poll_task, "qmx_cat", 3072, nullptr, 1, nullptr, 1);
+
+    char heap_info[36];
+    snprintf(heap_info, sizeof(heap_info), "Ready! Free RAM: %u KB",
+             (unsigned)(ESP.getFreeHeap() / 1024));
+    M5Cardputer.Display.setTextColor(COL_YELLOW, COL_BG);
+    M5Cardputer.Display.drawString(heap_info, SCREEN_W / 2, 108);
+
+    delay(650);
+    M5Cardputer.Display.fillScreen(COL_BG);
+
+    if (!ft8_ok) {
+        app_set_toast("WARN: FTx Low RAM!", 4000);
+    } else if (!dsp_ok) {
+        app_set_toast("WARN: DSP Init Err!", 4000);
+    } else if (!usb_ok) {
+        app_set_toast("WARN: USB Host Err!", 4000);
+    } else {
+        app_set_toast("v" APP_VERSION " Ready - Plug QMX+ USB", 2800);
+    }
+}
+
+void loop() {
+    handle_keyboard();
+
+    static uint32_t last_frame_ms = 0;
+    static uint32_t last_batt_ms  = 0;
+    uint32_t now = millis();
+
+    // Update Cardputer-Adv battery % every 5 seconds
+    if ((now - last_batt_ms) >= 5000) {
+        last_batt_ms = now;
+        g_app.battery_pct = (int8_t)M5Cardputer.Power.getBatteryLevel();
+    }
+
+    if ((now - last_frame_ms) >= 50) { // ~20 FPS smooth waterfall & clock
+        last_frame_ms = now;
+        ui_render_frame();
+    }
+    delay(5);
+}

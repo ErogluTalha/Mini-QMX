@@ -1,0 +1,132 @@
+#include "time_sync.h"
+#include "app_state.h"
+
+#include <stdio.h>
+#include <esp_timer.h>
+
+namespace {
+
+static volatile int64_t s_offset_us = 0;
+static constexpr int64_t kDayUs     = 86400LL * 1000000LL;
+static constexpr int64_t kSlot15Us  = 15LL * 1000000LL;
+static constexpr int64_t kSlot120Us = 120LL * 1000000LL;
+
+static int64_t now_utc_us() {
+    int64_t t = esp_timer_get_time() + s_offset_us;
+    t %= kDayUs;
+    if (t < 0) t += kDayUs;
+    return t;
+}
+
+static int64_t slot_us_from_sec(float slot_sec) {
+    if (slot_sec < 1.0f) slot_sec = 7.5f;
+    return (int64_t)(slot_sec * 1000000.0f + 0.5f);
+}
+
+} // namespace
+
+void time_sync_init() {
+    s_offset_us = -esp_timer_get_time();
+}
+
+void time_sync_set_utc(int hh, int mm, int ss, int ms, bool from_qmx) {
+    if (hh < 0) hh = 0; if (hh > 23) hh = 23;
+    if (mm < 0) mm = 0; if (mm > 59) mm = 59;
+    if (ss < 0) ss = 0; if (ss > 59) ss = 59;
+    if (ms < 0) ms = 0; if (ms > 999) ms = 999;
+
+    int64_t target_us = ((int64_t)hh * 3600LL + (int64_t)mm * 60LL + (int64_t)ss) * 1000000LL
+                        + (int64_t)ms * 1000LL;
+    s_offset_us = target_us - esp_timer_get_time();
+
+    app_state_lock();
+    g_app.time_synced   = true;
+    g_app.time_from_qmx = from_qmx;
+    app_state_unlock();
+}
+
+void time_sync_nudge_ms(int32_t delta_ms) {
+    s_offset_us += (int64_t)delta_ms * 1000LL;
+    app_state_lock();
+    g_app.time_synced = true;
+    app_state_unlock();
+}
+
+void time_sync_snap_slot(float slot_sec) {
+    int64_t slot_us = slot_us_from_sec(slot_sec);
+    int64_t cur = now_utc_us();
+    int64_t rem = cur % slot_us;
+    if (rem >= (slot_us / 2)) {
+        s_offset_us += (slot_us - rem);
+    } else {
+        s_offset_us -= rem;
+    }
+    app_state_lock();
+    g_app.time_synced   = true;
+    g_app.time_from_qmx = false;
+    app_state_unlock();
+}
+
+void time_sync_get_hms(int* hh, int* mm, int* ss, int* ms) {
+    int64_t t = now_utc_us();
+    int64_t total_ms = t / 1000LL;
+    int64_t total_s  = total_ms / 1000LL;
+    if (ms) *ms = (int)(total_ms % 1000LL);
+    if (ss) *ss = (int)(total_s % 60LL);
+    if (mm) *mm = (int)((total_s / 60LL) % 60LL);
+    if (hh) *hh = (int)((total_s / 3600LL) % 24LL);
+}
+
+uint32_t time_sync_utc_seconds() {
+    return (uint32_t)(now_utc_us() / 1000000LL);
+}
+
+float time_sync_slot_elapsed_sec_for(float slot_sec) {
+    int64_t slot_us = slot_us_from_sec(slot_sec);
+    int64_t rem_us = now_utc_us() % slot_us;
+    return (float)rem_us * 1e-6f;
+}
+
+float time_sync_slot_elapsed_sec() {
+    return time_sync_slot_elapsed_sec_for(15.0f);
+}
+
+uint8_t time_sync_slot_parity_for(float slot_sec) {
+    int64_t slot_us = slot_us_from_sec(slot_sec);
+    int64_t idx = now_utc_us() / slot_us;
+    return (uint8_t)(idx & 1LL);
+}
+
+uint8_t time_sync_slot_parity() {
+    return time_sync_slot_parity_for(15.0f);
+}
+
+uint32_t time_sync_slot_index_for(float slot_sec) {
+    int64_t slot_us = slot_us_from_sec(slot_sec);
+    int64_t t = esp_timer_get_time() + s_offset_us;
+    if (t < 0) t = 0;
+    return (uint32_t)(t / slot_us);
+}
+
+uint32_t time_sync_slot_index() {
+    int64_t t = esp_timer_get_time() + s_offset_us;
+    if (t < 0) t = 0;
+    return (uint32_t)(t / kSlot15Us);
+}
+
+float time_sync_wspr_elapsed_sec() {
+    int64_t rem_us = now_utc_us() % kSlot120Us;
+    return (float)rem_us * 1e-6f;
+}
+
+uint32_t time_sync_wspr_slot_index() {
+    int64_t t = esp_timer_get_time() + s_offset_us;
+    if (t < 0) t = 0;
+    return (uint32_t)(t / kSlot120Us);
+}
+
+void time_sync_format_hms(char* buf, size_t len) {
+    int hh, mm, ss, ms;
+    time_sync_get_hms(&hh, &mm, &ss, &ms);
+    snprintf(buf, len, "%02d:%02d:%02d", hh, mm, ss);
+}

@@ -1,0 +1,37 @@
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+#include "app_state.h"
+
+// Persistent configuration (ESP32 NVS Preferences), Cardputer-Adv MicroSD ADIF QSO Logger,
+// Worked-B4 Dupe Cache, and Recent ADIF Log Viewer.
+
+struct AdifLogEntry {
+    char call[12];
+    char mode[6];
+    char freq_mhz[10];
+    char rst_sent[6];
+    char rst_rcvd[6];
+    char time_on[8];
+};
+
+void storage_init();
+void storage_load_config(StationConfig* cfg);
+void storage_save_config(const StationConfig* cfg);
+
+// Append completed QSO (FT8/FT4/CW) to /qmx_log.adi on MicroSD card & update B4 cache
+bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
+                          uint32_t freq_hz, const char* mode_str,
+                          const char* rst_sent, const char* rst_rcvd);
+
+// Convenience overload for numeric dB FT8/FT4 reports
+bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
+                          uint32_t freq_hz, const char* mode_str,
+                          int8_t rst_sent, int8_t rst_rcvd);
+
+// Worked-B4 dupe cache (checked per band against /qmx_log.adi + current session)
+bool storage_is_worked_b4(const char* call, uint8_t band_idx);
+void storage_mark_worked(const char* call, uint8_t band_idx);
+
+// Load most recent QSOs (newest first) from /qmx_log.adi for the Log Viewer overlay
+int  storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32_t* total_out);

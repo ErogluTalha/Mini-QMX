@@ -1,0 +1,344 @@
+#include "storage.h"
+#include "time_sync.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <Preferences.h>
+#include <SPI.h>
+#include <SD.h>
+
+namespace {
+
+static Preferences s_prefs;
+static SPIClass    s_sd_spi(FSPI);
+static const char* kNvsNamespace = "qmx_ft8cw";
+static const char* kAdifPath     = "/qmx_log.adi";
+
+// Compact Worked-B4 cache (128 recent callsign+band pairs = ~1.8 KB RAM)
+constexpr int kMaxB4 = 128;
+struct B4Entry {
+    char    call[12];
+    uint8_t band_idx;
+};
+static B4Entry s_b4_cache[kMaxB4];
+static int     s_b4_count = 0;
+static int     s_b4_next  = 0;
+
+// Map a frequency (MHz) to approximate QMX+ band index (0..kNumBands-1, or 0xFF if unknown)
+static uint8_t freq_mhz_to_band(double mhz) {
+    if (mhz >= 1.7 && mhz <= 2.1)   return 0;  // 160m
+    if (mhz >= 3.4 && mhz <= 4.1)   return 1;  // 80m
+    if (mhz >= 5.1 && mhz <= 5.6)   return 2;  // 60m
+    if (mhz >= 6.9 && mhz <= 7.4)   return 3;  // 40m
+    if (mhz >= 10.0 && mhz <= 10.2) return 4;  // 30m
+    if (mhz >= 13.9 && mhz <= 14.5) return 5;  // 20m
+    if (mhz >= 18.0 && mhz <= 18.2) return 6;  // 17m
+    if (mhz >= 20.9 && mhz <= 21.6) return 7;  // 15m
+    if (mhz >= 24.8 && mhz <= 25.0) return 8;  // 12m
+    if (mhz >= 28.0 && mhz <= 29.8) return 9;  // 10m
+    if (mhz >= 50.0 && mhz <= 54.0) return 10; // 6m
+    return 0xFF;
+}
+
+// Extract an ADIF field like "<CALL:6>W1AW  " into out (case-insensitive tag)
+static bool extract_adif_field(const char* line, const char* tag, char* out, size_t out_len) {
+    out[0] = '\0';
+    size_t tag_len = strlen(tag);
+    const char* p = line;
+    while ((p = strchr(p, '<')) != nullptr) {
+        p++;
+        if (strncasecmp(p, tag, tag_len) == 0 && p[tag_len] == ':') {
+            int flen = atoi(p + tag_len + 1);
+            const char* gt = strchr(p, '>');
+            if (!gt || flen <= 0) return false;
+            gt++;
+            size_t take = (size_t)flen;
+            size_t avail = strlen(gt);
+            if (take > avail) take = avail;
+            if (take >= out_len) take = out_len - 1;
+            memcpy(out, gt, take);
+            out[take] = '\0';
+            // Trim trailing spaces
+            while (take > 0 && out[take - 1] == ' ') out[--take] = '\0';
+            return true;
+        }
+    }
+    return false;
+}
+
+static void load_b4_from_sd() {
+    if (!g_app.sd_mounted || !SD.exists(kAdifPath)) return;
+    File f = SD.open(kAdifPath, FILE_READ);
+    if (!f) return;
+
+    char line[256];
+    uint32_t total = 0;
+    while (f.available()) {
+        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+        line[n] = '\0';
+        char call[16], freq[16];
+        if (extract_adif_field(line, "CALL", call, sizeof(call))) {
+            total++;
+            uint8_t b = 0xFF;
+            if (extract_adif_field(line, "FREQ", freq, sizeof(freq))) {
+                b = freq_mhz_to_band(atof(freq));
+            }
+            storage_mark_worked(call, b);
+        }
+    }
+    f.close();
+    g_app.qso_logged_count = total;
+}
+
+} // namespace
+
+void storage_init() {
+    s_sd_spi.begin(SD_SPI_SCK_PIN, SD_SPI_MISO_PIN, SD_SPI_MOSI_PIN, SD_SPI_CS_PIN);
+    if (SD.begin(SD_SPI_CS_PIN, s_sd_spi, 20000000)) {
+        g_app.sd_mounted = true;
+        load_b4_from_sd();
+    } else {
+        g_app.sd_mounted = false;
+    }
+}
+
+void storage_load_config(StationConfig* cfg) {
+    strcpy(cfg->callsign, "TA1QMX");
+    strcpy(cfg->grid, "KN41");
+    cfg->band_idx       = kDefaultBandIdx;
+    cfg->mode           = OpMode::FT8;
+    cfg->ft8_tx_hz      = 1500;
+    cfg->cw_pitch_hz    = CW_DEFAULT_PITCH_HZ;
+    cfg->cw_wpm         = CW_DEFAULT_WPM;
+    cfg->wf_gain        = 25;
+    cfg->spk_volume     = 160;
+    cfg->swr_limit_x100 = SWR_DEFAULT_LIMIT_X100;
+    cfg->cq_modifier    = (uint8_t)CqModifier::NONE;
+    cfg->wspr_power_dbm = WSPR_DEFAULT_DBM;
+    cfg->wspr_tx_hz     = WSPR_DEFAULT_HZ;
+    cfg->ft8_auto_seq   = true;
+    cfg->ft8_tx_even    = true;
+
+    if (!s_prefs.begin(kNvsNamespace, true)) return;
+
+    String call = s_prefs.getString("call", "TA1QMX");
+    String grid = s_prefs.getString("grid", "KN41");
+    strncpy(cfg->callsign, call.c_str(), sizeof(cfg->callsign) - 1);
+    cfg->callsign[sizeof(cfg->callsign) - 1] = '\0';
+    strncpy(cfg->grid, grid.c_str(), sizeof(cfg->grid) - 1);
+    cfg->grid[sizeof(cfg->grid) - 1] = '\0';
+
+    uint8_t b = s_prefs.getUChar("band", kDefaultBandIdx);
+    cfg->band_idx = (b < kNumBands) ? b : kDefaultBandIdx;
+
+    uint8_t m = s_prefs.getUChar("mode", 0);
+    cfg->mode = (m <= (uint8_t)OpMode::WSPR) ? (OpMode)m : OpMode::FT8;
+
+    cfg->ft8_tx_hz = s_prefs.getUShort("ft8hz", 1500);
+    if (cfg->ft8_tx_hz < 250 || cfg->ft8_tx_hz > 2750) cfg->ft8_tx_hz = 1500;
+
+    cfg->cw_pitch_hz = s_prefs.getUShort("cwpitch", CW_DEFAULT_PITCH_HZ);
+    if (cfg->cw_pitch_hz < CW_MIN_PITCH_HZ || cfg->cw_pitch_hz > CW_MAX_PITCH_HZ) {
+        cfg->cw_pitch_hz = CW_DEFAULT_PITCH_HZ;
+    }
+
+    cfg->cw_wpm = s_prefs.getUChar("cwwpm", CW_DEFAULT_WPM);
+    if (cfg->cw_wpm < CW_MIN_WPM || cfg->cw_wpm > CW_MAX_WPM) cfg->cw_wpm = CW_DEFAULT_WPM;
+
+    cfg->wf_gain = s_prefs.getUChar("wfgain", 25);
+    if (cfg->wf_gain > 60) cfg->wf_gain = 25;
+
+    cfg->spk_volume     = s_prefs.getUChar("spkvol", 160);
+    cfg->swr_limit_x100 = s_prefs.getUShort("swrlim", SWR_DEFAULT_LIMIT_X100);
+    cfg->cq_modifier    = s_prefs.getUChar("cqmod", 0);
+    if (cfg->cq_modifier > 3) cfg->cq_modifier = 0;
+
+    cfg->wspr_power_dbm = s_prefs.getUChar("wsprdbm", WSPR_DEFAULT_DBM);
+    cfg->wspr_tx_hz     = s_prefs.getUShort("wsprhz", WSPR_DEFAULT_HZ);
+    if (cfg->wspr_tx_hz < 1400 || cfg->wspr_tx_hz > 1600) cfg->wspr_tx_hz = WSPR_DEFAULT_HZ;
+
+    cfg->ft8_auto_seq = s_prefs.getBool("autoseq", true);
+    cfg->ft8_tx_even  = s_prefs.getBool("even", true);
+
+    s_prefs.end();
+}
+
+void storage_save_config(const StationConfig* cfg) {
+    if (!s_prefs.begin(kNvsNamespace, false)) return;
+    s_prefs.putString("call", cfg->callsign);
+    s_prefs.putString("grid", cfg->grid);
+    s_prefs.putUChar("band", cfg->band_idx);
+    s_prefs.putUChar("mode", (uint8_t)cfg->mode);
+    s_prefs.putUShort("ft8hz", cfg->ft8_tx_hz);
+    s_prefs.putUShort("cwpitch", cfg->cw_pitch_hz);
+    s_prefs.putUChar("cwwpm", cfg->cw_wpm);
+    s_prefs.putUChar("wfgain", cfg->wf_gain);
+    s_prefs.putUChar("spkvol", cfg->spk_volume);
+    s_prefs.putUShort("swrlim", cfg->swr_limit_x100);
+    s_prefs.putUChar("cqmod", cfg->cq_modifier);
+    s_prefs.putUChar("wsprdbm", cfg->wspr_power_dbm);
+    s_prefs.putUShort("wsprhz", cfg->wspr_tx_hz);
+    s_prefs.putBool("autoseq", cfg->ft8_auto_seq);
+    s_prefs.putBool("even", cfg->ft8_tx_even);
+    s_prefs.end();
+}
+
+void storage_mark_worked(const char* call, uint8_t band_idx) {
+    if (!call || !call[0]) return;
+    char upper[12];
+    size_t i = 0;
+    for (; call[i] && i < sizeof(upper) - 1; ++i) {
+        upper[i] = (char)toupper((unsigned char)call[i]);
+    }
+    upper[i] = '\0';
+
+    for (int k = 0; k < s_b4_count; ++k) {
+        if (s_b4_cache[k].band_idx == band_idx && strcmp(s_b4_cache[k].call, upper) == 0) {
+            return;
+        }
+    }
+    strncpy(s_b4_cache[s_b4_next].call, upper, sizeof(s_b4_cache[0].call) - 1);
+    s_b4_cache[s_b4_next].call[sizeof(s_b4_cache[0].call) - 1] = '\0';
+    s_b4_cache[s_b4_next].band_idx = band_idx;
+    s_b4_next = (s_b4_next + 1) % kMaxB4;
+    if (s_b4_count < kMaxB4) s_b4_count++;
+}
+
+bool storage_is_worked_b4(const char* call, uint8_t band_idx) {
+    if (!call || !call[0]) return false;
+    for (int k = 0; k < s_b4_count; ++k) {
+        if ((s_b4_cache[k].band_idx == band_idx || s_b4_cache[k].band_idx == 0xFF) &&
+            strcasecmp(s_b4_cache[k].call, call) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
+                          uint32_t freq_hz, const char* mode_str,
+                          const char* rst_sent, const char* rst_rcvd) {
+    if (!dx_call || !dx_call[0]) return false;
+
+    g_app.qso_logged_count++;
+    uint8_t b = freq_mhz_to_band((double)freq_hz / 1e6);
+    if (b == 0xFF) b = g_app.cfg.band_idx;
+    storage_mark_worked(dx_call, b);
+
+    if (!g_app.sd_mounted) {
+        app_set_toast("QSO Saved (RAM, No SD)", 2200);
+        return false;
+    }
+
+    bool need_header = !SD.exists(kAdifPath);
+    File f = SD.open(kAdifPath, FILE_APPEND);
+    if (!f) {
+        app_set_toast("SD Log Write Err", 2000);
+        return false;
+    }
+
+    if (need_header) {
+        f.println("QMX+ Cardputer-Adv ADIF Log");
+        f.println("<ADIF_VER:5>3.1.4");
+        f.println("<PROGRAMID:16>QMX_CardputerAdv");
+        f.println("<EOH>");
+    }
+
+    int hh, mm, ss, ms;
+    time_sync_get_hms(&hh, &mm, &ss, &ms);
+    char time_on[8];
+    snprintf(time_on, sizeof(time_on), "%02d%02d%02d", hh, mm, ss);
+
+    char freq_mhz[16];
+    snprintf(freq_mhz, sizeof(freq_mhz), "%.6f", (double)freq_hz / 1e6);
+
+    const char* grid_s = dx_grid ? dx_grid : "";
+    const char* rs     = rst_sent ? rst_sent : "599";
+    const char* rr     = rst_rcvd ? rst_rcvd : "599";
+
+    char line[256];
+    snprintf(line, sizeof(line),
+             "<CALL:%u>%s <GRIDSQUARE:%u>%s <FREQ:%u>%s <MODE:%u>%s "
+             "<RST_SENT:%u>%s <RST_RCVD:%u>%s <TIME_ON:6>%s "
+             "<STATION_CALLSIGN:%u>%s <MY_GRIDSQUARE:%u>%s <EOR>",
+             (unsigned)strlen(dx_call), dx_call,
+             (unsigned)strlen(grid_s), grid_s,
+             (unsigned)strlen(freq_mhz), freq_mhz,
+             (unsigned)strlen(mode_str), mode_str,
+             (unsigned)strlen(rs), rs,
+             (unsigned)strlen(rr), rr,
+             time_on,
+             (unsigned)strlen(g_app.cfg.callsign), g_app.cfg.callsign,
+             (unsigned)strlen(g_app.cfg.grid), g_app.cfg.grid);
+
+    f.println(line);
+    f.close();
+
+    char toast[36];
+    snprintf(toast, sizeof(toast), "Logged %s (%s) -> SD!", dx_call, mode_str);
+    app_set_toast(toast, 2500);
+    return true;
+}
+
+bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
+                          uint32_t freq_hz, const char* mode_str,
+                          int8_t rst_sent, int8_t rst_rcvd) {
+    char rs[8], rr[8];
+    snprintf(rs, sizeof(rs), "%+03d", (int)rst_sent);
+    snprintf(rr, sizeof(rr), "%+03d", (int)rst_rcvd);
+    return storage_log_qso_adif(dx_call, dx_grid, freq_hz, mode_str, rs, rr);
+}
+
+int storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32_t* total_out) {
+    if (total_out) *total_out = 0;
+    if (!out_entries || max_entries <= 0 || !g_app.sd_mounted || !SD.exists(kAdifPath)) {
+        return 0;
+    }
+
+    File f = SD.open(kAdifPath, FILE_READ);
+    if (!f) return 0;
+
+    // Circular buffer of the last max_entries QSOs from the file
+    int ring_head  = 0;
+    int ring_count = 0;
+    uint32_t total = 0;
+
+    // Allocate temporary ring matching max_entries (max ~24 entries = ~1 KB)
+    AdifLogEntry* ring = (AdifLogEntry*)calloc((size_t)max_entries, sizeof(AdifLogEntry));
+    if (!ring) { f.close(); return 0; }
+
+    char line[256];
+    while (f.available()) {
+        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+        line[n] = '\0';
+
+        AdifLogEntry e = {};
+        if (!extract_adif_field(line, "CALL", e.call, sizeof(e.call))) continue;
+        extract_adif_field(line, "MODE",     e.mode,     sizeof(e.mode));
+        extract_adif_field(line, "FREQ",     e.freq_mhz, sizeof(e.freq_mhz));
+        extract_adif_field(line, "RST_SENT", e.rst_sent, sizeof(e.rst_sent));
+        extract_adif_field(line, "RST_RCVD", e.rst_rcvd, sizeof(e.rst_rcvd));
+        extract_adif_field(line, "TIME_ON",  e.time_on,  sizeof(e.time_on));
+
+        // Trim frequency string to 6 chars (e.g. "14.074")
+        e.freq_mhz[6] = '\0';
+
+        ring[ring_head] = e;
+        ring_head = (ring_head + 1) % max_entries;
+        if (ring_count < max_entries) ring_count++;
+        total++;
+    }
+    f.close();
+
+    // Output newest first
+    for (int i = 0; i < ring_count; ++i) {
+        int idx = (ring_head - 1 - i + max_entries * 2) % max_entries;
+        out_entries[i] = ring[idx];
+    }
+    free(ring);
+
+    if (total_out) *total_out = total;
+    return ring_count;
+}

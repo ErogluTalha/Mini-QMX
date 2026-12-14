@@ -1,0 +1,35 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+// Real-time CW (Morse) DSP Decoder & CAT Keyer Engine
+// - Narrowband Goertzel tone detector centered at cfg.cw_pitch_hz with sideband noise reference
+// - Adaptive Schmitt trigger + adaptive WPM estimator (8..40 WPM)
+// - Full ITU Morse lookup + CAT KY; transmitter + 4 quick ham macros
+
+void cw_engine_init();
+void cw_engine_reset();
+
+// Update target CW audio pitch frequency (Hz, e.g. 400..1000 Hz)
+void cw_engine_set_pitch(uint16_t pitch_hz);
+
+// Process incoming 12 kHz audio samples (called from audio_dsp)
+void cw_engine_process_12k(const float* samples, size_t count);
+
+// Clear decoded CW text buffer
+void cw_engine_clear_rx();
+
+// Send typed CW text via QMX+ CAT KY; command, or play audible Morse via Cardputer-Adv speaker when CAT is absent
+bool cw_engine_send_text(const char* text);
+
+// Stop any ongoing speaker Morse practice playback immediately
+void cw_engine_stop_practice();
+bool cw_engine_is_practicing();
+
+// Play a short test beep on the speaker at current CW pitch
+void cw_engine_beep(uint16_t duration_ms = 60);
+
+// Get & send one of the 4 preset CW macros (0..3) formatted with MYCALL
+void cw_engine_format_macro(uint8_t idx, char* out_buf, size_t len);
+bool cw_engine_send_macro(uint8_t idx);

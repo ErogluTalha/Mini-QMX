@@ -1,0 +1,855 @@
+#include "ui_display.h"
+#include "app_state.h"
+#include "audio_dsp.h"
+#include "time_sync.h"
+#include "cw_engine.h"
+#include "ft8_engine.h"
+#include "storage.h"
+
+#include <M5Cardputer.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+
+// Reusable zero-flicker sprites
+static M5Canvas s_bar_spr(&M5Cardputer.Display);  // 240 x 16 (8-bit, 3.8 KB)
+static M5Canvas s_wf_spr(&M5Cardputer.Display);   // 240 x 48 (16-bit, 23.0 KB)
+static M5Canvas s_dec_spr(&M5Cardputer.Display);  // 240 x 55 (8-bit, 13.2 KB)
+static M5Canvas s_ov_spr(&M5Cardputer.Display);   // 220 x 100 (8-bit, 22 KB, allocated only while overlay open)
+static bool      s_sprites_ok    = false;
+static bool      s_ov_spr_active = false;
+static UiOverlay s_last_overlay  = UiOverlay::NONE;
+
+// Cached recent ADIF log entries for VIEW_LOG overlay
+constexpr int kLogViewMax = 24;
+static AdifLogEntry s_log_entries[kLogViewMax];
+static int          s_log_count = 0;
+static uint32_t     s_log_total = 0;
+
+// 256-entry RGB565 Ham Radio Waterfall Colormap
+static uint16_t s_wf_lut[256];
+
+static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
+    return ((uint16_t)(r & 0xF8) << 8) | ((uint16_t)(g & 0xFC) << 3) | (b >> 3);
+}
+
+static void build_waterfall_lut() {
+    for (int i = 0; i < 256; ++i) {
+        uint8_t r = 0, g = 0, b = 0;
+        if (i < 48) {
+            r = 0; g = 0; b = (uint8_t)((i * 150) / 48);
+        } else if (i < 112) {
+            int t = i - 48;
+            r = 0; g = (uint8_t)((t * 210) / 64); b = (uint8_t)(150 + (t * 105) / 64);
+        } else if (i < 176) {
+            int t = i - 112;
+            r = (uint8_t)((t * 255) / 64); g = (uint8_t)(210 + (t * 45) / 64); b = (uint8_t)(255 - (t * 255) / 64);
+        } else if (i < 232) {
+            int t = i - 176;
+            r = 255; g = (uint8_t)(255 - (t * 255) / 56); b = 0;
+        } else {
+            int t = i - 232;
+            r = 255; g = (uint8_t)((t * 255) / 24); b = (uint8_t)((t * 255) / 24);
+        }
+        s_wf_lut[i] = rgb565(r, g, b);
+    }
+}
+
+// Persistent 2D waterfall intensity buffer (240 x 38 uint8_t = 9.1 KB)
+static uint8_t* s_wf_pixels = nullptr;
+static uint16_t s_wf_line_rgb[SCREEN_W];
+
+static int ft8_hz_to_x(float hz) {
+    float x = (hz - WF_FT8_MIN_HZ) / WF_BIN_HZ;
+    if (x < 0) return 0;
+    if (x >= SCREEN_W) return SCREEN_W - 1;
+    return (int)x;
+}
+
+static const char* mode_short_label(OpMode m) {
+    switch (m) {
+        case OpMode::FT8:  return "FT8";
+        case OpMode::FT4:  return "FT4";
+        case OpMode::CW:   return "CW ";
+        case OpMode::WSPR: return "WSP";
+    }
+    return "FT8";
+}
+
+// Format QMX+ S-meter dB into concise S-unit ("S1".."S9+")
+static void format_smeter(int16_t db, char* out, size_t len) {
+    // QMX+ S-meter typically reports dB relative to S0/noise or S-units (0..60+ dB; S9 ~ 54 dB)
+    if (db <= 0) {
+        snprintf(out, len, "S0");
+    } else if (db < 54) {
+        int s = (db / 6) + 1;
+        if (s > 9) s = 9;
+        snprintf(out, len, "S%d", s);
+    } else {
+        snprintf(out, len, "S9+");
+    }
+}
+
+// ----------------------------------------------------------------------------
+// 1. Top Status Bar (240 x 16)
+// ----------------------------------------------------------------------------
+static void draw_top_bar() {
+    s_bar_spr.fillSprite(COL_TOPBAR);
+    s_bar_spr.setTextSize(1);
+    s_bar_spr.setTextDatum(TL_DATUM);
+
+    OpMode   mode;
+    uint32_t freq_hz;
+    bool     usb_ok, cat_ok, uac_ok, tx_now, prac_now, t_sync, t_qmx, sm_ok;
+    int8_t   batt;
+    int16_t  smdb;
+    uint16_t swr;
+
+    app_state_lock();
+    mode     = g_app.cfg.mode;
+    freq_hz  = g_app.radio_freq_hz;
+    usb_ok   = g_app.usb_connected;
+    cat_ok   = g_app.cat_ready;
+    uac_ok   = g_app.uac_streaming;
+    tx_now   = g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active;
+    prac_now = g_app.cw_practice_active;
+    t_sync   = g_app.time_synced;
+    t_qmx    = g_app.time_from_qmx;
+    batt     = g_app.battery_pct;
+    smdb     = g_app.smeter_db;
+    sm_ok    = g_app.smeter_valid;
+    swr      = g_app.swr_x100;
+    app_state_unlock();
+
+    // Mode / TX / Practice pill (x=1..28)
+    uint16_t mode_bg = (mode == OpMode::FT8) ? 0x03EF :
+                       (mode == OpMode::FT4) ? 0x801F :
+                       (mode == OpMode::CW)  ? 0x04A0 : 0x6018;
+    uint16_t badge_bg = tx_now ? COL_RED : (prac_now ? COL_ORANGE : mode_bg);
+    const char* badge_txt = tx_now ? "TX!" : (prac_now ? "PRC" : mode_short_label(mode));
+    s_bar_spr.fillRoundRect(1, 1, 25, 11, 2, badge_bg);
+    s_bar_spr.setTextColor(prac_now ? COL_BG : TFT_WHITE, badge_bg);
+    s_bar_spr.drawString(badge_txt, 4, 3);
+
+    // Frequency (MHz, 4 decimals, x=29..77)
+    char fbuf[16];
+    snprintf(fbuf, sizeof(fbuf), "%2lu.%04lu",
+             (unsigned long)(freq_hz / 1000000UL),
+             (unsigned long)((freq_hz % 1000000UL) / 100UL));
+    s_bar_spr.setTextColor(COL_CYAN, COL_TOPBAR);
+    s_bar_spr.drawString(fbuf, 29, 3);
+
+    // Telemetry slot (x=78..134): Live TX SWR, or QMX+ S-Meter, or USB status
+    if (tx_now && swr >= 100) {
+        char sbuf[12];
+        snprintf(sbuf, sizeof(sbuf), "SW%u.%u", (unsigned)(swr / 100), (unsigned)((swr % 100) / 10));
+        uint16_t scol = (swr >= g_app.cfg.swr_limit_x100 && g_app.cfg.swr_limit_x100 > 0) ? COL_RED :
+                        (swr >= 200) ? COL_YELLOW : COL_GREEN;
+        s_bar_spr.setTextColor(scol, COL_TOPBAR);
+        s_bar_spr.drawString(sbuf, 78, 3);
+    } else if (cat_ok && sm_ok) {
+        char sbuf[12];
+        char sunit[6];
+        format_smeter(smdb, sunit, sizeof(sunit));
+        snprintf(sbuf, sizeof(sbuf), "Q:%s", sunit);
+        s_bar_spr.setTextColor(uac_ok ? COL_GREEN : COL_YELLOW, COL_TOPBAR);
+        s_bar_spr.drawString(sbuf, 78, 3);
+    } else {
+        uint16_t usb_col = (cat_ok && uac_ok) ? COL_GREEN : (usb_ok ? COL_YELLOW : COL_RED);
+        const char* usb_lbl = (cat_ok && uac_ok) ? "QMX" : (cat_ok ? "CAT" : (uac_ok ? "AUD" : "USB"));
+        s_bar_spr.setTextColor(usb_col, COL_TOPBAR);
+        s_bar_spr.drawString(usb_lbl, 80, 3);
+    }
+
+    // Cardputer-Adv Battery % (x=118..148)
+    if (batt >= 0) {
+        char bbuf[8];
+        snprintf(bbuf, sizeof(bbuf), "%3d%%", (int)batt);
+        uint16_t bcol = (batt > 50) ? COL_GREEN : ((batt > 20) ? COL_YELLOW : COL_RED);
+        s_bar_spr.setTextColor(bcol, COL_TOPBAR);
+        s_bar_spr.drawString(bbuf, 118, 3);
+    }
+
+    // UTC Clock + Sync source ('G'=QMX GPS, 'M'=Manual/Auto-DT, '?'=Unsynced) (x=154..238)
+    char tbuf[12];
+    time_sync_format_hms(tbuf, sizeof(tbuf));
+    char sync_ch = t_sync ? (t_qmx ? 'G' : 'M') : '?';
+    uint16_t clk_col = t_sync ? (t_qmx ? COL_GREEN : COL_TEXT) : COL_YELLOW;
+
+    char clk_full[16];
+    snprintf(clk_full, sizeof(clk_full), "%s %c", tbuf, sync_ch);
+    s_bar_spr.setTextColor(clk_col, COL_TOPBAR);
+    s_bar_spr.drawString(clk_full, 178, 3);
+
+    // Bottom 2-pixel progress bar
+    s_bar_spr.fillRect(0, 14, SCREEN_W, 2, 0x0841);
+    if (is_ftx_mode(mode)) {
+        float slot_sec = (mode == OpMode::FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
+        float frac = time_sync_slot_elapsed_sec_for(slot_sec) / slot_sec;
+        if (frac < 0.0f) frac = 0.0f;
+        if (frac > 1.0f) frac = 1.0f;
+        int w = (int)(frac * SCREEN_W);
+        uint16_t pcol = tx_now ? COL_RED : (g_app.ft8_decoding ? COL_YELLOW :
+                        ((mode == OpMode::FT4) ? COL_MAGENTA : COL_GREEN));
+        s_bar_spr.fillRect(0, 14, w, 2, pcol);
+    } else if (mode == OpMode::WSPR) {
+        float frac = time_sync_wspr_elapsed_sec() / 120.0f;
+        if (frac < 0.0f) frac = 0.0f;
+        if (frac > 1.0f) frac = 1.0f;
+        int w = (int)(frac * SCREEN_W);
+        s_bar_spr.fillRect(0, 14, w, 2, tx_now ? COL_RED : COL_MAGENTA);
+    } else {
+        int w = (int)(g_app.audio_peak * 2.5f * SCREEN_W);
+        if (w > SCREEN_W) w = SCREEN_W;
+        uint16_t pcol = g_app.cw_tone_active ? COL_GREEN : COL_CYAN;
+        s_bar_spr.fillRect(0, 14, w, 2, pcol);
+    }
+
+    s_bar_spr.pushSprite(0, 0);
+}
+
+// ----------------------------------------------------------------------------
+// 2. Live Color Waterfall + Mini Spectrum + Cursors (240 x 48 @ y=16)
+// ----------------------------------------------------------------------------
+static void draw_waterfall() {
+    if (!s_wf_pixels) return;
+
+    uint8_t row[SCREEN_W];
+    int rows_popped = 0;
+    while (rows_popped < 3 && audio_dsp_pop_waterfall_row(row)) {
+        memmove(s_wf_pixels + SCREEN_W, s_wf_pixels,
+                (size_t)(UI_WF_ROWS - 1) * SCREEN_W * sizeof(uint8_t));
+        memcpy(s_wf_pixels, row, SCREEN_W);
+        rows_popped++;
+    }
+
+    s_wf_spr.fillRect(0, 0, SCREEN_W, UI_SPEC_H, 0x0008);
+
+    uint8_t spec[SCREEN_W];
+    audio_dsp_get_spectrum(spec);
+    for (int x = 0; x < SCREEN_W; ++x) {
+        int h = (spec[x] * (UI_SPEC_H - 1)) / 255;
+        if (h > 0) {
+            s_wf_spr.drawFastVLine(x, UI_SPEC_H - h, h, 0x05BF);
+            s_wf_spr.drawPixel(x, UI_SPEC_H - h, COL_CYAN);
+        }
+    }
+
+    for (int r = 0; r < UI_WF_ROWS; ++r) {
+        const uint8_t* src = s_wf_pixels + (size_t)r * SCREEN_W;
+        for (int x = 0; x < SCREEN_W; ++x) {
+            s_wf_line_rgb[x] = s_wf_lut[src[x]];
+        }
+        s_wf_spr.pushImage(0, UI_SPEC_H + r, SCREEN_W, 1, s_wf_line_rgb);
+    }
+
+    OpMode mode = g_app.cfg.mode;
+    if (is_ftx_mode(mode)) {
+        const int ticks[] = { 500, 1000, 1500, 2000, 2500 };
+        for (int hz : ticks) {
+            int x = ft8_hz_to_x((float)hz);
+            s_wf_spr.drawFastVLine(x, UI_SPEC_H - 2, 3, COL_DIM);
+        }
+
+        int tx_x = ft8_hz_to_x((float)g_app.cfg.ft8_tx_hz);
+        int bw_px = (mode == OpMode::FT4) ? 7 : 4; // FT4 ~83 Hz, FT8 50 Hz
+        uint16_t cur_col = g_app.ft8_tx_active ? COL_RED : COL_ORANGE;
+        s_wf_spr.fillTriangle(tx_x - 3, 0, tx_x + 3, 0, tx_x, 4, cur_col);
+        s_wf_spr.drawFastVLine(tx_x, 4, UI_WF_H - 4, cur_col);
+        s_wf_spr.drawFastVLine(tx_x + bw_px, UI_SPEC_H, 6, cur_col);
+
+        if (g_app.ft8_msg_count > 0) {
+            int idx = ((int)g_app.ft8_msg_head - 1 - g_app.ft8_selected_idx + FT8_MAX_HISTORY * 2) % FT8_MAX_HISTORY;
+            int rx_x = ft8_hz_to_x((float)g_app.ft8_msgs[idx].freq_hz);
+            s_wf_spr.fillTriangle(rx_x - 2, UI_SPEC_H - 1, rx_x + 2, UI_SPEC_H - 1, rx_x, UI_SPEC_H + 3, COL_GREEN);
+        }
+    } else if (mode == OpMode::WSPR) {
+        // Highlight 1400..1600 Hz WSPR audio subband
+        int x_lo = ft8_hz_to_x(1400.0f);
+        int x_hi = ft8_hz_to_x(1600.0f);
+        s_wf_spr.drawFastHLine(x_lo, 0, x_hi - x_lo + 1, COL_MAGENTA);
+        s_wf_spr.drawFastVLine(x_lo, 0, UI_WF_H, 0x6018);
+        s_wf_spr.drawFastVLine(x_hi, 0, UI_WF_H, 0x6018);
+        int tx_x = ft8_hz_to_x((float)g_app.cfg.wspr_tx_hz);
+        uint16_t cur_col = g_app.wspr_tx_active ? COL_RED : COL_MAGENTA;
+        s_wf_spr.fillTriangle(tx_x - 3, 0, tx_x + 3, 0, tx_x, 4, cur_col);
+        s_wf_spr.drawFastVLine(tx_x, 4, UI_WF_H - 4, cur_col);
+    } else {
+        int cx = SCREEN_W / 2;
+        uint16_t cw_col = g_app.cw_tone_active ? COL_GREEN : COL_YELLOW;
+        s_wf_spr.drawFastVLine(cx - 10, 0, UI_WF_H, cw_col);
+        s_wf_spr.drawFastVLine(cx + 10, 0, UI_WF_H, cw_col);
+        s_wf_spr.drawFastHLine(cx - 10, 0, 21, cw_col);
+        s_wf_spr.fillTriangle(cx - 3, 0, cx + 3, 0, cx, 4, cw_col);
+    }
+
+    s_wf_spr.drawFastHLine(0, UI_WF_H - 1, SCREEN_W, COL_BORDER);
+    s_wf_spr.pushSprite(0, UI_WF_Y);
+}
+
+// ----------------------------------------------------------------------------
+// 3. Decoder / Main Pane (240 x 55 @ y=64): FT8/FT4, CW, or WSPR Dashboard
+// ----------------------------------------------------------------------------
+static void draw_decoder_ftx() {
+    s_dec_spr.fillSprite(COL_BG);
+    s_dec_spr.setTextSize(1);
+    s_dec_spr.setTextDatum(TL_DATUM);
+
+    app_state_lock();
+    uint16_t count   = g_app.ft8_msg_count;
+    uint16_t head    = g_app.ft8_msg_head;
+    int16_t  sel     = g_app.ft8_selected_idx;
+    bool     dec     = g_app.ft8_decoding;
+    bool     uac     = g_app.uac_streaming;
+    bool     dt_ok   = g_app.ft8_median_dt_ok;
+    float    med_dt  = g_app.ft8_median_dt;
+    bool     is_ft4  = (g_app.cfg.mode == OpMode::FT4);
+
+    Ft8DecodedMsg vis[4];
+    int vis_idx[4];
+    int vis_n = 0;
+
+    if (count > 0) {
+        if (sel < 0) sel = 0;
+        if (sel >= count) sel = count - 1;
+        g_app.ft8_selected_idx = sel;
+
+        int start = (sel >= 4) ? (sel - 3) : 0;
+        for (int row = 0; row < 4 && (start + row) < count; ++row) {
+            int rank = start + row;
+            int ring_i = ((int)head - 1 - rank + FT8_MAX_HISTORY * 2) % FT8_MAX_HISTORY;
+            vis[vis_n] = g_app.ft8_msgs[ring_i];
+            vis_idx[vis_n] = rank;
+            vis_n++;
+        }
+    }
+    app_state_unlock();
+
+    if (vis_n == 0) {
+        s_dec_spr.setTextColor(COL_DIM, COL_BG);
+        if (!uac) {
+            s_dec_spr.drawString("Connect QMX+ via USB-C OTG", 38, 10);
+            s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+            s_dec_spr.drawString("USB Host: CAT + 48kHz Audio", 36, 24);
+            s_dec_spr.setTextColor(COL_DIM, COL_BG);
+            s_dec_spr.drawString("[TAB] FT8/FT4/CW/WSPR  [`] Menu", 24, 38);
+        } else {
+            s_dec_spr.drawString(is_ft4 ? "Listening FT4 (7.5s slots)..." : "Listening FT8 (15s slots)...", 36, 12);
+            s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
+            s_dec_spr.drawString("[G] GPS [A] AutoDT [F] ClearTX", 28, 28);
+        }
+    } else {
+        for (int r = 0; r < vis_n; ++r) {
+            int y = 2 + r * 13;
+            bool is_sel = (vis_idx[r] == sel);
+            uint16_t bg = is_sel ? COL_SEL_BG : COL_BG;
+            if (is_sel) {
+                s_dec_spr.fillRect(0, y - 1, SCREEN_W, 13, bg);
+            }
+
+            // Color priority: Calling Me (Yellow) > Worked B4 (Lavender-Gray) > New CQ (Green) > Normal (White)
+            uint16_t fg = COL_TEXT;
+            if (vis[r].is_for_me)         fg = COL_YELLOW;
+            else if (vis[r].is_worked_b4) fg = COL_B4;
+            else if (vis[r].is_cq)        fg = COL_GREEN;
+
+            char line[44];
+            snprintf(line, sizeof(line), "%+3d %4u%c%.26s",
+                     (int)vis[r].snr, (unsigned)vis[r].freq_hz,
+                     vis[r].is_worked_b4 ? '*' : ' ', vis[r].text);
+            s_dec_spr.setTextColor(fg, bg);
+            s_dec_spr.drawString(line, 2, y + 1);
+        }
+    }
+
+    if (dec) {
+        s_dec_spr.fillRoundRect(190, 1, 48, 11, 2, COL_YELLOW);
+        s_dec_spr.setTextColor(COL_BG, COL_YELLOW);
+        s_dec_spr.drawString("DECODE", 196, 3);
+    } else if (dt_ok && (med_dt > 0.25f || med_dt < -0.25f)) {
+        // Gentle hint that Auto-DT [A] can tighten clock sync!
+        char dtb[14];
+        snprintf(dtb, sizeof(dtb), "DT%+.1f", med_dt);
+        s_dec_spr.fillRoundRect(192, 42, 46, 11, 2, 0x3186);
+        s_dec_spr.setTextColor(COL_YELLOW, 0x3186);
+        s_dec_spr.drawString(dtb, 195, 44);
+    }
+
+    s_dec_spr.pushSprite(0, UI_DEC_Y);
+}
+
+static void draw_decoder_cw() {
+    s_dec_spr.fillSprite(COL_BG);
+    s_dec_spr.setTextSize(1);
+    s_dec_spr.setTextDatum(TL_DATUM);
+
+    char rx_copy[CW_RX_BUF_LEN];
+    char tx_copy[CW_TX_BUF_LEN];
+    uint16_t rx_len, tx_len, pitch;
+    float est_wpm, snr;
+    bool tone, sm_ok;
+    int16_t smdb;
+
+    app_state_lock();
+    rx_len  = g_app.cw_rx_len;
+    memcpy(rx_copy, g_app.cw_rx_text, rx_len + 1);
+    tx_len  = g_app.cw_tx_len;
+    memcpy(tx_copy, g_app.cw_tx_input, tx_len + 1);
+    pitch   = g_app.cfg.cw_pitch_hz;
+    est_wpm = g_app.cw_est_wpm;
+    snr     = g_app.cw_snr_db;
+    tone    = g_app.cw_tone_active;
+    sm_ok   = g_app.smeter_valid;
+    smdb    = g_app.smeter_db;
+    app_state_unlock();
+
+    char hdr[48];
+    if (sm_ok) {
+        char sunit[6];
+        format_smeter(smdb, sunit, sizeof(sunit));
+        snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW P:%uHz %s SNR:%+2.0fdB", est_wpm, (unsigned)pitch, sunit, snr);
+    } else {
+        snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW Pitch:%uHz SNR:%+2.0fdB", est_wpm, (unsigned)pitch, snr);
+    }
+    s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+    s_dec_spr.drawString(hdr, 2, 1);
+
+    s_dec_spr.fillCircle(232, 5, 3, tone ? COL_GREEN : 0x2104);
+    s_dec_spr.drawFastHLine(0, 11, SCREEN_W, 0x2104);
+
+    constexpr int kCols = 39;
+    constexpr int kLines = 3;
+    int max_chars = kCols * kLines;
+    const char* start_ptr = (rx_len > max_chars) ? (rx_copy + rx_len - max_chars) : rx_copy;
+    int rem = (int)strlen(start_ptr);
+
+    s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+    if (rem == 0) {
+        s_dec_spr.setTextColor(COL_DIM, COL_BG);
+        s_dec_spr.drawString("Listening CW... Type + Enter", 28, 17);
+        s_dec_spr.drawString("[Fn+L] Log QSO  [Fn+1..4] Macro", 22, 29);
+    } else {
+        for (int line = 0; line < kLines && rem > 0; ++line) {
+            char row[kCols + 1];
+            int take = (rem > kCols) ? kCols : rem;
+            memcpy(row, start_ptr, take);
+            row[take] = '\0';
+            s_dec_spr.drawString(row, 2, 14 + line * 10);
+            start_ptr += take;
+            rem -= take;
+        }
+    }
+
+    s_dec_spr.fillRect(0, 44, SCREEN_W, 11, 0x10A4);
+    char tx_disp[44];
+    const char* tx_tail = (tx_len > 33) ? (tx_copy + tx_len - 33) : tx_copy;
+    snprintf(tx_disp, sizeof(tx_disp), "TX> %s_", tx_tail);
+    s_dec_spr.setTextColor(COL_YELLOW, 0x10A4);
+    s_dec_spr.drawString(tx_disp, 2, 46);
+
+    s_dec_spr.pushSprite(0, UI_DEC_Y);
+}
+
+static void draw_decoder_wspr() {
+    s_dec_spr.fillSprite(COL_BG);
+    s_dec_spr.setTextSize(1);
+    s_dec_spr.setTextDatum(TL_DATUM);
+
+    char call[12], grid[8];
+    uint8_t dbm, sym;
+    uint16_t tx_hz, swr;
+    uint32_t dial_hz, sent;
+    bool armed, active;
+
+    app_state_lock();
+    strncpy(call, g_app.cfg.callsign, sizeof(call) - 1); call[sizeof(call) - 1] = '\0';
+    strncpy(grid, g_app.cfg.grid, sizeof(grid) - 1);     grid[sizeof(grid) - 1] = '\0';
+    dbm     = g_app.cfg.wspr_power_dbm;
+    tx_hz   = g_app.cfg.wspr_tx_hz;
+    dial_hz = g_app.radio_freq_hz;
+    armed   = g_app.wspr_tx_enabled;
+    active  = g_app.wspr_tx_active;
+    sym     = g_app.wspr_tx_symbol;
+    sent    = g_app.wspr_tx_count;
+    swr     = g_app.swr_x100;
+    app_state_unlock();
+
+    s_dec_spr.setTextColor(COL_MAGENTA, COL_BG);
+    s_dec_spr.drawString("WSPR-2 BEACON  (QMX+ Direct FSK)", 4, 2);
+    s_dec_spr.drawFastHLine(0, 12, SCREEN_W, 0x2104);
+
+    char l1[44], l2[44], l3[44];
+    snprintf(l1, sizeof(l1), "Msg : %s  %s  %u dBm", call, grid, (unsigned)dbm);
+    uint32_t rf_hz = dial_hz + tx_hz;
+    snprintf(l2, sizeof(l2), "Freq: %2lu.%06lu MHz (%uHz)",
+             (unsigned long)(rf_hz / 1000000UL), (unsigned long)(rf_hz % 1000000UL), (unsigned)tx_hz);
+
+    s_dec_spr.setTextColor(COL_TEXT, COL_BG);
+    s_dec_spr.drawString(l1, 4, 16);
+    s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+    s_dec_spr.drawString(l2, 4, 28);
+
+    if (active) {
+        snprintf(l3, sizeof(l3), "TX SYM %3u/162  SWR:%u.%02u  Sent:%lu",
+                 (unsigned)sym + 1, (unsigned)(swr / 100), (unsigned)(swr % 100), (unsigned long)sent);
+        s_dec_spr.setTextColor(COL_RED, COL_BG);
+    } else if (armed) {
+        int rem = 120 - (int)time_sync_wspr_elapsed_sec();
+        if (rem < 0) rem = 0;
+        snprintf(l3, sizeof(l3), "ARMED: TX in %3ds  (Sent:%lu)", rem, (unsigned long)sent);
+        s_dec_spr.setTextColor(COL_ORANGE, COL_BG);
+    } else {
+        snprintf(l3, sizeof(l3), "IDLE (Sent:%lu)  [T] Arm [P] Pwr", (unsigned long)sent);
+        s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+    }
+    s_dec_spr.drawString(l3, 4, 42);
+
+    s_dec_spr.pushSprite(0, UI_DEC_Y);
+}
+
+// ----------------------------------------------------------------------------
+// 4. Bottom Status / TX Softkey Bar (240 x 16 @ y=119)
+// ----------------------------------------------------------------------------
+static void draw_bottom_bar() {
+    s_bar_spr.fillSprite(COL_BOTBAR);
+    s_bar_spr.drawFastHLine(0, 0, SCREEN_W, COL_BORDER);
+    s_bar_spr.setTextSize(1);
+    s_bar_spr.setTextDatum(TL_DATUM);
+
+    uint32_t now = millis();
+    bool show_toast = (g_app.sync_status[0] != '\0' && now < g_app.status_expire_ms);
+
+    if (show_toast) {
+        uint16_t bg = g_app.swr_tripped ? COL_RED : 0x0320;
+        s_bar_spr.fillRect(0, 1, SCREEN_W, 15, bg);
+        s_bar_spr.setTextColor(TFT_WHITE, bg);
+        s_bar_spr.drawString(g_app.sync_status, 4, 4);
+    } else if (is_ftx_mode(g_app.cfg.mode)) {
+        if (g_app.ft8_tx_active) {
+            s_bar_spr.fillRect(0, 1, SCREEN_W, 15, 0x6000);
+            char buf[44];
+            snprintf(buf, sizeof(buf), "TX %3u/%u %.25s",
+                     (unsigned)g_app.ft8_tx_symbol + 1,
+                     (unsigned)(g_app.ft8_tx_total_sym ? g_app.ft8_tx_total_sym : 79),
+                     g_app.ft8_tx_msg);
+            s_bar_spr.setTextColor(TFT_WHITE, 0x6000);
+            s_bar_spr.drawString(buf, 3, 4);
+        } else if (g_app.ft8_tx_enabled) {
+            char buf[44];
+            snprintf(buf, sizeof(buf), "%c %uHz: %.26s",
+                     g_app.cfg.ft8_tx_even ? 'E' : 'O',
+                     (unsigned)g_app.cfg.ft8_tx_hz, g_app.ft8_tx_msg);
+            s_bar_spr.setTextColor(COL_ORANGE, COL_BOTBAR);
+            s_bar_spr.drawString(buf, 3, 4);
+        } else {
+            char buf[44];
+            snprintf(buf, sizeof(buf), "%uHz [T]CQ [F]Clr [A]DT [Q]Mod [L]Log",
+                     (unsigned)g_app.cfg.ft8_tx_hz);
+            s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+            s_bar_spr.drawString(buf, 2, 4);
+        }
+    } else if (g_app.cfg.mode == OpMode::WSPR) {
+        s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+        s_bar_spr.drawString("[T]Arm [,/.]Hz [F]Clr [P]dBm [B]Bnd", 3, 4);
+    } else {
+        if (g_app.cw_practice_active) {
+            s_bar_spr.fillRect(0, 1, SCREEN_W, 15, 0x4200);
+            char buf[44];
+            snprintf(buf, sizeof(buf), "PRAC %uHz: %.26s",
+                     (unsigned)g_app.cfg.cw_pitch_hz, g_app.cw_practice_msg);
+            s_bar_spr.setTextColor(COL_YELLOW, 0x4200);
+            s_bar_spr.drawString(buf, 3, 4);
+        } else if (!g_app.cat_ready) {
+            s_bar_spr.setTextColor(COL_CYAN, COL_BOTBAR);
+            s_bar_spr.drawString("[ENT]SpkPrac [Fn+L]Log [Fn+1..4]Mac", 3, 4);
+        } else {
+            s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+            s_bar_spr.drawString("[ENT]TX [Fn+L]Log [Fn+1..4]Mac [`]Mnu", 2, 4);
+        }
+    }
+
+    s_bar_spr.pushSprite(0, UI_BOT_Y);
+}
+
+// ----------------------------------------------------------------------------
+// 5. Double-Buffered Zero-Flicker Modal Overlays
+// ----------------------------------------------------------------------------
+static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) {
+    d.fillRoundRect(ox, oy, ow, oh, 4, 0x0861);
+    d.drawRoundRect(ox, oy, ow, oh, 4, COL_CYAN);
+    d.setTextSize(1);
+    d.setTextDatum(TL_DATUM);
+
+    if (g_app.overlay == UiOverlay::MENU) {
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("QMX+ SETTINGS  (Up/Dn + Enter)", ox + 8, oy + 5);
+        d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
+
+        const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
+        char items[17][34];
+        snprintf(items[0],  34, "Callsign : %s", g_app.cfg.callsign);
+        snprintf(items[1],  34, "Grid     : %s", g_app.cfg.grid);
+        snprintf(items[2],  34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
+        snprintf(items[3],  34, "Mode     : %s", mode_short_label(g_app.cfg.mode));
+        snprintf(items[4],  34, "CQ Type  : CQ %s", mod_s[0] ? mod_s : "(Std)");
+        snprintf(items[5],  34, "FTx Slot : %s", g_app.cfg.ft8_tx_even ? "EVEN" : "ODD");
+        snprintf(items[6],  34, "Auto QSO : %s", g_app.cfg.ft8_auto_seq ? "ON" : "OFF");
+        if (g_app.cfg.swr_limit_x100 > 0) {
+            snprintf(items[7], 34, "SWR Guard: %u.%02u:1",
+                     (unsigned)(g_app.cfg.swr_limit_x100 / 100),
+                     (unsigned)(g_app.cfg.swr_limit_x100 % 100));
+        } else {
+            snprintf(items[7], 34, "SWR Guard: OFF");
+        }
+        snprintf(items[8],  34, "Spk Vol  : %u%% (CW Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
+        snprintf(items[9],  34, "Sync QMX+ GPS Time (TM;)");
+        snprintf(items[10], 34, "Auto-DT Clock Sync");
+        snprintf(items[11], 34, "Set UTC Time Manually");
+        snprintf(items[12], 34, "Log CW QSO (-> SD ADIF)");
+        snprintf(items[13], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
+        snprintf(items[14], 34, "CW Macros (1-4)");
+        snprintf(items[15], 34, "Keybindings Help");
+        snprintf(items[16], 34, "Close Menu");
+
+        const int total = 17;
+        int cur = g_app.menu_cursor;
+        if (cur < 0) cur = 0;
+        if (cur >= total) cur = total - 1;
+        g_app.menu_cursor = cur;
+
+        int top = (cur >= 6) ? (cur - 5) : 0;
+        for (int i = 0; i < 6 && (top + i) < total; ++i) {
+            int idx = top + i;
+            int y = oy + 20 + i * 13;
+            bool sel = (idx == cur);
+            if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG);
+            d.setTextColor(sel ? COL_YELLOW : COL_TEXT, sel ? COL_SEL_BG : 0x0861);
+            d.drawString(items[idx], ox + 10, y + 1);
+        }
+    }
+    else if (g_app.overlay == UiOverlay::SELECT_BAND) {
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("SELECT BAND (QMX+ 160m-6m)", ox + 8, oy + 5);
+        d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
+
+        int cur = g_app.menu_cursor;
+        if (cur < 0) cur = 0;
+        if (cur >= (int)kNumBands) cur = (int)kNumBands - 1;
+        g_app.menu_cursor = cur;
+
+        int top = (cur >= 6) ? (cur - 5) : 0;
+        for (int i = 0; i < 6 && (top + i) < (int)kNumBands; ++i) {
+            int idx = top + i;
+            int y = oy + 20 + i * 13;
+            bool sel = (idx == cur);
+            if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG);
+            char row[38];
+            uint32_t f = (g_app.cfg.mode == OpMode::FT8)  ? kBandPresets[idx].ft8_hz :
+                         (g_app.cfg.mode == OpMode::FT4)  ? kBandPresets[idx].ft4_hz :
+                         (g_app.cfg.mode == OpMode::WSPR) ? kBandPresets[idx].wspr_hz :
+                                                            kBandPresets[idx].cw_hz;
+            snprintf(row, sizeof(row), "%-4s  %2lu.%04lu MHz (%s)",
+                     kBandPresets[idx].name,
+                     (unsigned long)(f / 1000000UL),
+                     (unsigned long)((f % 1000000UL) / 100UL),
+                     mode_short_label(g_app.cfg.mode));
+            d.setTextColor(sel ? COL_YELLOW : COL_TEXT, sel ? COL_SEL_BG : 0x0861);
+            d.drawString(row, ox + 10, y + 1);
+        }
+    }
+    else if (g_app.overlay == UiOverlay::EDIT_CALLSIGN ||
+             g_app.overlay == UiOverlay::EDIT_GRID ||
+             g_app.overlay == UiOverlay::EDIT_TIME) {
+        const char* title = (g_app.overlay == UiOverlay::EDIT_CALLSIGN) ? "EDIT CALLSIGN (e.g. TA1ABC)" :
+                            (g_app.overlay == UiOverlay::EDIT_GRID)     ? "EDIT GRID SQUARE (4 chars)" :
+                                                                          "SET UTC TIME (HHMMSS)";
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString(title, ox + 8, oy + 8);
+        d.drawFastHLine(ox + 4, oy + 20, ow - 8, COL_BORDER);
+
+        d.fillRect(ox + 16, oy + 34, ow - 32, 22, COL_BG);
+        d.drawRect(ox + 16, oy + 34, ow - 32, 22, COL_YELLOW);
+        d.setTextSize(2);
+        d.setTextColor(COL_YELLOW, COL_BG);
+        char show[28];
+        snprintf(show, sizeof(show), "%s_", g_app.edit_buf);
+        d.drawString(show, ox + 22, oy + 38);
+
+        d.setTextSize(1);
+        d.setTextColor(COL_DIM, 0x0861);
+        d.drawString("[Enter] Save   [Esc/`] Cancel", ox + 22, oy + 76);
+    }
+    else if (g_app.overlay == UiOverlay::CW_LOG_QSO) {
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("LOG CW QSO -> /qmx_log.adi", ox + 8, oy + 5);
+        d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
+
+        const char* labels[3] = { "DX Call :", "RST Snt :", "RST Rcv :" };
+        const char* vals[3]   = { g_app.cw_log_call, g_app.cw_log_rst_s, g_app.cw_log_rst_r };
+        for (int i = 0; i < 3; ++i) {
+            int y = oy + 22 + i * 18;
+            bool act = (g_app.cw_log_field == i);
+            d.setTextColor(act ? COL_YELLOW : COL_TEXT, 0x0861);
+            d.drawString(labels[i], ox + 10, y + 2);
+            d.fillRect(ox + 72, y, 134, 14, COL_BG);
+            d.drawRect(ox + 72, y, 134, 14, act ? COL_YELLOW : COL_BORDER);
+            char vbuf[16];
+            snprintf(vbuf, sizeof(vbuf), "%s%s", vals[i], act ? "_" : "");
+            d.setTextColor(act ? COL_YELLOW : COL_GREEN, COL_BG);
+            d.drawString(vbuf, ox + 76, y + 3);
+        }
+        d.setTextColor(COL_DIM, 0x0861);
+        d.drawString("[TAB] Next  [ENT] Save  [`] Esc", ox + 16, oy + 83);
+    }
+    else if (g_app.overlay == UiOverlay::VIEW_LOG) {
+        char hdr[38];
+        snprintf(hdr, sizeof(hdr), "ADIF LOG  (Total: %lu QSOs)", (unsigned long)s_log_total);
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString(hdr, ox + 8, oy + 5);
+        d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
+
+        if (!g_app.sd_mounted) {
+            d.setTextColor(COL_YELLOW, 0x0861);
+            d.drawString("No MicroSD card mounted!", ox + 36, oy + 44);
+        } else if (s_log_count == 0) {
+            d.setTextColor(COL_DIM, 0x0861);
+            d.drawString("No QSOs in /qmx_log.adi yet.", ox + 24, oy + 44);
+        } else {
+            int cur = g_app.menu_cursor;
+            if (cur < 0) cur = 0;
+            if (cur >= s_log_count) cur = s_log_count - 1;
+            g_app.menu_cursor = cur;
+
+            int top = (cur >= 6) ? (cur - 5) : 0;
+            for (int i = 0; i < 6 && (top + i) < s_log_count; ++i) {
+                int idx = top + i;
+                int y = oy + 20 + i * 13;
+                bool sel = (idx == cur);
+                if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG);
+                const auto& e = s_log_entries[idx];
+                char row[38];
+                snprintf(row, sizeof(row), "%-8s %-3s %-6s %s %.4s",
+                         e.call, e.mode, e.freq_mhz, e.rst_sent, e.time_on);
+                d.setTextColor(sel ? COL_YELLOW : COL_GREEN, sel ? COL_SEL_BG : 0x0861);
+                d.drawString(row, ox + 6, y + 1);
+            }
+        }
+    }
+    else if (g_app.overlay == UiOverlay::CW_MACROS) {
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("CW QUICK MACROS (Enter to TX)", ox + 8, oy + 5);
+        d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
+        int cur = g_app.menu_cursor;
+        if (cur < 0) cur = 0;
+        if (cur > 3) cur = 3;
+        g_app.menu_cursor = cur;
+        for (int i = 0; i < 4; ++i) {
+            char mbuf[44];
+            cw_engine_format_macro((uint8_t)i, mbuf, sizeof(mbuf));
+            int y = oy + 22 + i * 16;
+            bool sel = (i == cur);
+            if (sel) d.fillRect(ox + 4, y - 2, ow - 8, 14, COL_SEL_BG);
+            char row[48];
+            snprintf(row, sizeof(row), "%d: %.29s", i + 1, mbuf);
+            d.setTextColor(sel ? COL_YELLOW : COL_GREEN, sel ? COL_SEL_BG : 0x0861);
+            d.drawString(row, ox + 8, y);
+        }
+    }
+    else if (g_app.overlay == UiOverlay::HELP) {
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("KEYBINDINGS  ([Esc/`] Close)", ox + 8, oy + 4);
+        d.drawFastHLine(ox + 4, oy + 14, ow - 8, COL_BORDER);
+        d.setTextColor(COL_TEXT, 0x0861);
+        d.drawString("TAB:FT8/FT4/CW/WSPR `:Menu/Stop", ox + 6, oy + 18);
+        d.drawString("FTx: T=CQ ENT=Rep E=Ev/Od Q=Mod", ox + 6, oy + 30);
+        d.drawString("FTx: F=ClearTX A=AutoDT L=Log", ox + 6, oy + 42);
+        d.drawString("TIME: G=GPS S=Snap [/]=+-0.1s", ox + 6, oy + 54);
+        d.drawString("CW : Type+ENT Fn+1..4 Fn+L=Log", ox + 6, oy + 66);
+        d.drawString("CW : Fn+;/ .=WPM  Fn+,/.=Pitch", ox + 6, oy + 78);
+        d.drawString("WSPR: T=Arm P=dBm F=Clear B=Bnd", ox + 6, oy + 89);
+    }
+}
+
+static void draw_overlay() {
+    const int ox = 10, oy = 18, ow = 220, oh = 100;
+
+    if (!s_ov_spr_active) {
+        s_ov_spr.setColorDepth(8);
+        s_ov_spr_active = (s_ov_spr.createSprite(ow, oh) != nullptr);
+    }
+
+    if (s_ov_spr_active) {
+        s_ov_spr.fillSprite(COL_BG);
+        draw_overlay_contents(s_ov_spr, 0, 0, ow, oh);
+        s_ov_spr.pushSprite(ox, oy);
+    } else {
+        M5Cardputer.Display.startWrite();
+        draw_overlay_contents(M5Cardputer.Display, ox, oy, ow, oh);
+        M5Cardputer.Display.endWrite();
+    }
+}
+
+} // namespace
+
+void ui_init() {
+    build_waterfall_lut();
+
+    M5Cardputer.Display.setRotation(1);
+    M5Cardputer.Display.fillScreen(COL_BG);
+    M5Cardputer.Display.setBrightness(180);
+
+    s_wf_pixels = (uint8_t*)calloc((size_t)SCREEN_W * (size_t)UI_WF_ROWS, sizeof(uint8_t));
+
+    s_bar_spr.setColorDepth(8);
+    s_wf_spr.setColorDepth(16);
+    s_dec_spr.setColorDepth(8);
+
+    bool ok1 = s_bar_spr.createSprite(SCREEN_W, UI_TOP_H);
+    bool ok2 = s_wf_spr.createSprite(SCREEN_W, UI_WF_H);
+    bool ok3 = s_dec_spr.createSprite(SCREEN_W, UI_DEC_H);
+    s_sprites_ok = (ok1 && ok2 && ok3 && s_wf_pixels != nullptr);
+}
+
+void ui_clear_waterfall() {
+    if (s_wf_pixels) {
+        memset(s_wf_pixels, 0, (size_t)SCREEN_W * (size_t)UI_WF_ROWS * sizeof(uint8_t));
+    }
+}
+
+void ui_refresh_log_cache() {
+    s_log_count = storage_load_recent_qsos(s_log_entries, kLogViewMax, &s_log_total);
+    g_app.qso_logged_count = s_log_total;
+}
+
+void ui_render_frame() {
+    if (!s_sprites_ok) return;
+
+    draw_top_bar();
+    if (g_app.overlay == UiOverlay::NONE) {
+        if (s_ov_spr_active) {
+            s_ov_spr.deleteSprite();
+            s_ov_spr_active = false;
+        }
+        s_last_overlay = UiOverlay::NONE;
+
+        draw_waterfall();
+        if (is_ftx_mode(g_app.cfg.mode)) {
+            draw_decoder_ftx();
+        } else if (g_app.cfg.mode == OpMode::WSPR) {
+            draw_decoder_wspr();
+        } else {
+            draw_decoder_cw();
+        }
+    } else {
+        uint8_t dummy[SCREEN_W];
+        while (audio_dsp_pop_waterfall_row(dummy)) {}
+
+        if (g_app.overlay != s_last_overlay || g_app.ui_dirty) {
+            s_last_overlay = g_app.overlay;
+            g_app.ui_dirty = false;
+            draw_overlay();
+        }
+    }
+    draw_bottom_bar();
+}

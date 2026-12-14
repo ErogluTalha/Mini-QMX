@@ -1,0 +1,256 @@
+#include "audio_dsp.h"
+#include "app_state.h"
+#include "cw_engine.h"
+#include "ft8_engine.h"
+
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <fft/kiss_fftr.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+namespace {
+
+struct Biquad {
+    float b0, b1, b2, a1, a2;
+    float z1 = 0.0f, z2 = 0.0f;
+
+    void set_lpf(float fs, float fc, float q = 0.70710678f) {
+        float w0 = 2.0f * (float)M_PI * fc / fs;
+        float cosw = cosf(w0);
+        float sinw = sinf(w0);
+        float alpha = sinw / (2.0f * q);
+        float a0 = 1.0f + alpha;
+        b0 = ((1.0f - cosw) * 0.5f) / a0;
+        b1 = (1.0f - cosw) / a0;
+        b2 = ((1.0f - cosw) * 0.5f) / a0;
+        a1 = (-2.0f * cosw) / a0;
+        a2 = (1.0f - alpha) / a0;
+        z1 = z2 = 0.0f;
+    }
+
+    inline float process(float x) {
+        float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+static Biquad s_lpf48;
+static Biquad s_lpf12;
+static uint8_t s_decim4_phase = 0;
+static uint8_t s_decim2_phase = 0;
+
+// 1024-pt Real FFT for live 240-px waterfall
+static kiss_fftr_cfg     s_wf_fft_cfg  = nullptr;
+static float*            s_wf_window   = nullptr;
+static float*            s_wf_ring     = nullptr;
+static kiss_fft_scalar*  s_wf_time     = nullptr;
+static kiss_fft_cpx*     s_wf_freq     = nullptr;
+static size_t            s_wf_hop_cnt  = 0;
+
+// Lock-free waterfall row FIFO (8 rows x 240 bytes)
+constexpr int kWfFifoLen = 8;
+static uint8_t           s_wf_fifo[kWfFifoLen][SCREEN_W];
+static volatile uint32_t s_wf_head = 0;
+static volatile uint32_t s_wf_tail = 0;
+static uint8_t           s_spec_smooth[SCREEN_W];
+
+// Slow-decaying (~15 second) peak-hold linear energy per FT8/FT4 bin for "Find Clear TX"
+static float             s_bin_peak_hold[SCREEN_W];
+
+static float             s_buf12k[128];
+static float             s_buf6k[64];
+
+static float             s_peak_hold = 0.0f;
+static uint32_t          s_peak_cnt  = 0;
+
+static void compute_waterfall_frame() {
+    if (!s_wf_fft_cfg || !s_wf_time || !s_wf_freq) return;
+
+    for (int i = 0; i < WF_FFT_SIZE; ++i) {
+        s_wf_time[i] = s_wf_ring[i] * s_wf_window[i];
+    }
+    kiss_fftr(s_wf_fft_cfg, s_wf_time, s_wf_freq);
+
+    const OpMode mode     = g_app.cfg.mode;
+    const float  gain_db  = (float)g_app.cfg.wf_gain;
+    const float  cw_pitch = (float)g_app.cfg.cw_pitch_hz;
+    const float  norm_sq  = 4.0f / ((float)WF_FFT_SIZE * (float)WF_FFT_SIZE);
+
+    uint8_t row[SCREEN_W];
+
+    // Always update the 200..3000 Hz slow-decay peak-hold tracker (used by Find Clear TX)
+    for (int x = 0; x < SCREEN_W; ++x) {
+        int bin = WF_FT8_MIN_BIN + x;
+        if (bin > WF_FFT_SIZE / 2) bin = WF_FFT_SIZE / 2;
+        float re = s_wf_freq[bin].r;
+        float im = s_wf_freq[bin].i;
+        float pwr = (re * re + im * im) * norm_sq;
+        // ~15 second half-life @ 23.4 Hz FFT rate -> 0.9965 decay per frame
+        float prev = s_bin_peak_hold[x] * 0.9965f;
+        s_bin_peak_hold[x] = (pwr > prev) ? pwr : prev;
+
+        if (mode != OpMode::CW) {
+            float db = 10.0f * log10f(1e-12f + pwr);
+            float v = (db + 95.0f + gain_db) * 3.2f;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 255.0f) v = 255.0f;
+            row[x] = (uint8_t)v;
+        }
+    }
+
+    if (mode == OpMode::CW) {
+        // CW Mode: Zoomed +/-700 Hz window centered on cw_pitch_hz
+        float f_start = cw_pitch - 700.0f;
+        if (f_start < 50.0f) f_start = 50.0f;
+        float hz_per_px = 1400.0f / (float)SCREEN_W;
+        for (int x = 0; x < SCREEN_W; ++x) {
+            float f = f_start + x * hz_per_px;
+            float fbin = f / WF_BIN_HZ;
+            int b0 = (int)fbin;
+            float frac = fbin - (float)b0;
+            if (b0 < 1) b0 = 1;
+            if (b0 >= WF_FFT_SIZE / 2) b0 = WF_FFT_SIZE / 2 - 1;
+
+            float p0 = (s_wf_freq[b0].r * s_wf_freq[b0].r + s_wf_freq[b0].i * s_wf_freq[b0].i) * norm_sq;
+            float p1 = (s_wf_freq[b0 + 1].r * s_wf_freq[b0 + 1].r + s_wf_freq[b0 + 1].i * s_wf_freq[b0 + 1].i) * norm_sq;
+            float pwr = p0 * (1.0f - frac) + p1 * frac;
+            float db = 10.0f * log10f(1e-12f + pwr);
+            float v = (db + 95.0f + gain_db) * 3.2f;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 255.0f) v = 255.0f;
+            row[x] = (uint8_t)v;
+        }
+    }
+
+    for (int x = 0; x < SCREEN_W; ++x) {
+        s_spec_smooth[x] = (uint8_t)(((uint16_t)s_spec_smooth[x] * 3U + (uint16_t)row[x]) >> 2);
+    }
+
+    uint32_t next_head = (s_wf_head + 1) % kWfFifoLen;
+    if (next_head == s_wf_tail) {
+        s_wf_tail = (s_wf_tail + 1) % kWfFifoLen;
+    }
+    memcpy(s_wf_fifo[s_wf_head], row, SCREEN_W);
+    s_wf_head = next_head;
+}
+
+} // namespace
+
+bool audio_dsp_init() {
+    s_lpf48.set_lpf(48000.0f, 3400.0f);
+    s_lpf12.set_lpf(12000.0f, 2800.0f);
+
+    s_wf_fft_cfg = kiss_fftr_alloc(WF_FFT_SIZE, 0, nullptr, nullptr);
+    s_wf_window  = (float*)malloc(WF_FFT_SIZE * sizeof(float));
+    s_wf_ring    = (float*)calloc(WF_FFT_SIZE, sizeof(float));
+    s_wf_time    = (kiss_fft_scalar*)malloc(WF_FFT_SIZE * sizeof(kiss_fft_scalar));
+    s_wf_freq    = (kiss_fft_cpx*)malloc((WF_FFT_SIZE / 2 + 1) * sizeof(kiss_fft_cpx));
+
+    if (!s_wf_fft_cfg || !s_wf_window || !s_wf_ring || !s_wf_time || !s_wf_freq) {
+        return false;
+    }
+
+    for (int i = 0; i < WF_FFT_SIZE; ++i) {
+        float s = sinf((float)M_PI * i / (float)WF_FFT_SIZE);
+        s_wf_window[i] = s * s;
+    }
+    memset(s_spec_smooth, 0, sizeof(s_spec_smooth));
+    memset(s_bin_peak_hold, 0, sizeof(s_bin_peak_hold));
+    return true;
+}
+
+void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_rate) {
+    if (!samples || count == 0) return;
+
+    uint8_t decim = (uint8_t)(sample_rate / DSP_SAMPLE_RATE);
+    if (decim < 1) decim = 1;
+
+    size_t n12 = 0;
+    size_t n6  = 0;
+
+    for (size_t i = 0; i < count; ++i) {
+        float x = samples[i];
+        float ax = fabsf(x);
+        if (ax > s_peak_hold) s_peak_hold = ax;
+        if (++s_peak_cnt >= 1200) {
+            g_app.audio_peak = s_peak_hold;
+            s_peak_hold *= 0.6f;
+            s_peak_cnt = 0;
+        }
+
+        float y48 = (decim > 1) ? s_lpf48.process(x) : x;
+        if (++s_decim4_phase < decim) continue;
+        s_decim4_phase = 0;
+
+        if (n12 < 128) s_buf12k[n12++] = y48;
+
+        s_wf_ring[WF_FFT_SIZE - WF_FFT_HOP + s_wf_hop_cnt] = y48;
+        if (++s_wf_hop_cnt >= WF_FFT_HOP) {
+            compute_waterfall_frame();
+            memmove(s_wf_ring, s_wf_ring + WF_FFT_HOP, (WF_FFT_SIZE - WF_FFT_HOP) * sizeof(float));
+            s_wf_hop_cnt = 0;
+        }
+
+        float y12 = s_lpf12.process(y48);
+        s_decim2_phase ^= 1;
+        if (s_decim2_phase == 0 && n6 < 64) {
+            s_buf6k[n6++] = y12;
+        }
+    }
+
+    if (g_app.cfg.mode == OpMode::CW) {
+        if (n12 > 0) cw_engine_process_12k(s_buf12k, n12);
+    } else if (is_ftx_mode(g_app.cfg.mode)) {
+        if (n6 > 0) ft8_engine_push_6k(s_buf6k, n6);
+    }
+}
+
+bool audio_dsp_pop_waterfall_row(uint8_t out_row[SCREEN_W]) {
+    if (s_wf_tail == s_wf_head) return false;
+    memcpy(out_row, s_wf_fifo[s_wf_tail], SCREEN_W);
+    s_wf_tail = (s_wf_tail + 1) % kWfFifoLen;
+    return true;
+}
+
+void audio_dsp_get_spectrum(uint8_t out_spec[SCREEN_W]) {
+    memcpy(out_spec, s_spec_smooth, SCREEN_W);
+}
+
+uint16_t audio_dsp_find_clear_tx_hz(uint16_t min_hz, uint16_t max_hz) {
+    // Scan a 7-bin (~82 Hz) sliding window across [min_hz .. max_hz] to find quietest slot
+    // (FT8 occupies 50 Hz, FT4 occupies ~83 Hz -> 7 bins covers both cleanly with guard band!)
+    int x_start = (int)((min_hz - WF_FT8_MIN_HZ) / WF_BIN_HZ);
+    int x_end   = (int)((max_hz - WF_FT8_MIN_HZ) / WF_BIN_HZ);
+    if (x_start < 4) x_start = 4;
+    if (x_end > SCREEN_W - 8) x_end = SCREEN_W - 8;
+
+    float best_energy = 1e30f;
+    int   best_x      = (x_start + x_end) / 2;
+
+    for (int x = x_start; x <= x_end; ++x) {
+        float sum = 0.0f;
+        for (int k = -1; k <= 6; ++k) {
+            sum += s_bin_peak_hold[x + k];
+        }
+        // Slight preference for mid-passband (1000..2200 Hz) where QMX+ filter is flattest
+        float hz = WF_FT8_MIN_HZ + x * WF_BIN_HZ;
+        float edge_pen = (hz < 600.0f || hz > 2400.0f) ? 1.35f : 1.0f;
+        float score = sum * edge_pen;
+        if (score < best_energy) {
+            best_energy = score;
+            best_x = x;
+        }
+    }
+
+    float best_hz = WF_FT8_MIN_HZ + best_x * WF_BIN_HZ;
+    uint16_t snapped = (uint16_t)(((int)(best_hz + 12.5f) / 25) * 25);
+    if (snapped < min_hz) snapped = min_hz;
+    if (snapped > max_hz) snapped = max_hz;
+    return snapped;
+}

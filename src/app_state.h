@@ -1,0 +1,174 @@
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include "config.h"
+
+enum class OpMode : uint8_t {
+    FT8  = 0,
+    FT4  = 1,
+    CW   = 2,
+    WSPR = 3
+};
+
+inline bool is_ftx_mode(OpMode m) {
+    return (m == OpMode::FT8 || m == OpMode::FT4);
+}
+
+enum class CqModifier : uint8_t {
+    NONE = 0,       // CQ <MYCALL> <MYGRID>
+    DX   = 1,       // CQ DX <MYCALL> <MYGRID>
+    POTA = 2,       // CQ POTA <MYCALL> <MYGRID>
+    SOTA = 3        // CQ SOTA <MYCALL> <MYGRID>
+};
+
+enum class UiOverlay : uint8_t {
+    NONE = 0,
+    MENU,           // Main settings menu
+    EDIT_CALLSIGN,  // Edit My Callsign
+    EDIT_GRID,      // Edit Maidenhead Grid (4 chars)
+    EDIT_TIME,      // Manual UTC HH:MM:SS entry
+    SELECT_BAND,    // Quick band picker
+    CW_MACROS,      // Quick CW macro picker
+    CW_LOG_QSO,     // Quick manual CW QSO logger -> SD ADIF
+    VIEW_LOG,       // Scrollable SD /qmx_log.adi QSO viewer
+    HELP            // Keybindings cheat sheet
+};
+
+enum class QsoStep : uint8_t {
+    IDLE = 0,
+    CALL_CQ,        // CQ [MOD] <MYCALL> <MYGRID>
+    REPLY_GRID,     // <THEIR> <MYCALL> <MYGRID>
+    SEND_RPT,       // <THEIR> <MYCALL> <-SNR>
+    SEND_RRPT,      // <THEIR> <MYCALL> R<-SNR>
+    SEND_RR73,      // <THEIR> <MYCALL> RR73
+    SEND_73         // <THEIR> <MYCALL> 73
+};
+
+struct Ft8DecodedMsg {
+    uint32_t timestamp_sec; // UTC seconds of day
+    int8_t   snr;           // dB (-24 .. +20)
+    float    dt;            // Time offset in seconds
+    uint16_t freq_hz;       // Audio offset Hz (200..2800)
+    char     text[36];      // Decoded FT8/FT4 message text
+    bool     is_cq;         // Starts with "CQ "
+    bool     is_for_me;     // Contains my callsign
+    bool     is_worked_b4;  // Already logged on this band in /qmx_log.adi
+    bool     is_ft4;        // True if decoded in FT4 mode
+    uint8_t  slot_parity;   // 0=even, 1=odd
+};
+
+struct StationConfig {
+    char     callsign[12];    // e.g. "TA1ABC"
+    char     grid[8];         // e.g. "KN41"
+    uint8_t  band_idx;        // Index into kBandPresets
+    OpMode   mode;            // FT8, FT4, CW, or WSPR
+    uint16_t ft8_tx_hz;       // FT8/FT4 TX audio tone offset (default 1500 Hz)
+    uint16_t cw_pitch_hz;     // CW filter pitch (default 700 Hz)
+    uint8_t  cw_wpm;          // CW keyer WPM (default 18)
+    uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
+    uint8_t  spk_volume;      // Speaker volume for offline CW practice (0..255)
+    uint16_t swr_limit_x100;  // SWR abort guard in hundredths (250=2.50:1, 0=OFF)
+    uint8_t  cq_modifier;     // CqModifier (0=CQ, 1=DX, 2=POTA, 3=SOTA)
+    uint8_t  wspr_power_dbm;  // WSPR TX power dBm (23, 27, 30, 33, 37)
+    uint16_t wspr_tx_hz;      // WSPR TX audio offset (1400..1600 Hz, default 1500)
+    bool     ft8_auto_seq;    // Auto advance QSO stages
+    bool     ft8_tx_even;     // true=Even, false=Odd
+};
+
+struct AppState {
+    SemaphoreHandle_t mutex;
+
+    StationConfig cfg;
+
+    // Radio / USB Host & Hardware Telemetry
+    volatile bool     usb_connected;
+    volatile bool     cat_ready;
+    volatile bool     uac_streaming;
+    volatile uint32_t usb_audio_pkts;
+    volatile float    audio_peak;       // 0.0 .. 1.0 input level meter
+    volatile bool     radio_tx;         // Active PTT state
+    uint32_t          radio_freq_hz;    // Current QMX+ VFO A frequency
+    uint8_t           radio_mode_code;  // QMX MD code (3=CW, 6=DIGI)
+    int8_t            battery_pct;      // Cardputer-Adv battery % (0..100, -1=unknown)
+    volatile int16_t  smeter_db;        // QMX+ S-meter reading from SM;
+    volatile bool     smeter_valid;
+    volatile uint16_t swr_x100;         // QMX+ TX SWR in hundredths from SW; (121=1.21)
+    volatile bool     swr_tripped;      // Set true if SWR guard aborted TX
+
+    // Clock / Time Sync
+    bool              time_synced;      // True after QMX GPS TM; or manual/Auto-DT set
+    bool              time_from_qmx;    // True if last sync came from QMX+ TM;
+    char              sync_status[36];  // Short toast/status string
+    uint32_t          status_expire_ms; // millis() when toast disappears
+
+    // FT8 / FT4 state
+    volatile bool     ft8_decoding;
+    volatile bool     ft8_tx_enabled;   // Armed for TX on matching slot
+    volatile bool     ft8_tx_active;    // Currently transmitting symbols
+    uint8_t           ft8_tx_symbol;    // Current symbol progress during TX
+    uint8_t           ft8_tx_total_sym; // 79 (FT8) or 105 (FT4)
+    QsoStep           qso_step;
+    char              dx_call[12];
+    char              dx_grid[8];
+    int8_t            dx_snr_rx;        // SNR we received from DX
+    int8_t            dx_snr_tx;        // SNR DX sent to us
+    char              ft8_tx_msg[36];   // Next / current TX message
+    uint8_t           ft8_tx_cycles;    // Watchdog counter (stops after 6 repeats)
+    uint32_t          ft8_decoded_total;
+    float             ft8_median_dt;    // Median DT of latest decode slot (for Auto-DT)
+    bool              ft8_median_dt_ok;
+
+    // FT8/FT4 Decoded message ring
+    Ft8DecodedMsg     ft8_msgs[FT8_MAX_HISTORY];
+    uint16_t          ft8_msg_count;    // Total stored (<= FT8_MAX_HISTORY)
+    uint16_t          ft8_msg_head;     // Next write index
+    int16_t           ft8_selected_idx; // Selected index from newest (0=newest)
+
+    // WSPR Beacon state
+    volatile bool     wspr_tx_enabled;  // Armed to TX on next even minute (:00 + 1s)
+    volatile bool     wspr_tx_active;   // Currently transmitting 162 WSPR symbols
+    uint8_t           wspr_tx_symbol;   // 0..161
+    uint32_t          wspr_tx_count;    // Completed WSPR beacons this session
+
+    // CW state
+    char              cw_rx_text[CW_RX_BUF_LEN];
+    uint16_t          cw_rx_len;
+    char              cw_tx_input[CW_TX_BUF_LEN];
+    uint16_t          cw_tx_len;
+    volatile bool     cw_tone_active;     // Real-time CW carrier detector indicator
+    volatile bool     cw_practice_active; // Playing offline Morse audio via speaker
+    char              cw_practice_msg[40];// Currently playing practice text
+    float             cw_est_wpm;         // Estimated RX WPM
+    float             cw_snr_db;          // Estimated CW tone SNR
+
+    // CW Manual Log Dialog state
+    char              cw_log_call[12];
+    char              cw_log_rst_s[6];
+    char              cw_log_rst_r[6];
+    uint8_t           cw_log_field;     // 0=Call, 1=RST Sent, 2=RST Rcvd
+
+    // Storage
+    bool              sd_mounted;
+    uint32_t          qso_logged_count;
+
+    // UI state
+    UiOverlay         overlay;
+    int8_t            menu_cursor;
+    char              edit_buf[24];
+    uint8_t           edit_len;
+    bool              ui_dirty;
+};
+
+extern AppState g_app;
+
+inline void app_state_lock() {
+    if (g_app.mutex) xSemaphoreTake(g_app.mutex, portMAX_DELAY);
+}
+
+inline void app_state_unlock() {
+    if (g_app.mutex) xSemaphoreGive(g_app.mutex);
+}
+
+void app_set_toast(const char* msg, uint32_t duration_ms = 2500);

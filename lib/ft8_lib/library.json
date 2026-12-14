@@ -1,0 +1,18 @@
+{
+  "name": "ft8_lib",
+  "version": "1.0.0",
+  "description": "Lightweight FT8/FT4 encoder and decoder by Karlis Goba (ESP32-S3 embedded build)",
+  "license": "MIT",
+  "build": {
+    "includeDir": ".",
+    "srcDir": ".",
+    "srcFilter": [
+      "+<ft8/*.c>",
+      "+<fft/*.c>",
+      "+<common/monitor.c>"
+    ],
+    "flags": [
+      "-I."
+    ]
+  }
+}

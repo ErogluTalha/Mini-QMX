@@ -1,0 +1,31 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include "app_state.h"
+
+// Real-time FT8 & FT4 Decoder, Encoder, QMX+ Direct-FSK (TA;) TX Sequencer,
+// Auto-QSO State Machine, Auto-DT Clock Sync, Special CQ & Worked-B4 Detection.
+
+bool ft8_engine_init();
+
+// Switch active protocol cleanly between FT8 (15s) and FT4 (7.5s)
+void ft8_engine_reconfigure_protocol(OpMode mode);
+
+// Feed decimated 6 kHz mono samples from audio_dsp (lock-free ring buffer push)
+void ft8_engine_push_6k(const float* samples, size_t count);
+
+// QSO & TX Control Actions
+void ft8_engine_start_cq();
+void ft8_engine_reply_selected();
+void ft8_engine_toggle_tx();
+void ft8_engine_stop_tx();
+void ft8_engine_build_tx_message();
+void ft8_engine_clear_messages();
+
+// Apply median DT offset from latest decoded slot to synchronize clock offline (GPS-free!)
+bool ft8_engine_apply_auto_dt();
+
+// Cycle CQ modifier: CQ -> CQ DX -> CQ POTA -> CQ SOTA
+void ft8_engine_cycle_cq_modifier();
+const char* ft8_engine_cq_mod_str(uint8_t mod);

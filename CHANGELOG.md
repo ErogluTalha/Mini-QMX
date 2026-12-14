@@ -1,0 +1,57 @@
+# Değişiklik Geçmişi (Changelog)
+
+Bu proje [Semantic Versioning (SemVer)](https://semver.org/) sürüm şemasını izler (`vMAJOR.MINOR.PATCH`).
+Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `release/v<SÜRÜM>/` klasöründe ayrı olarak saklanır; eski sürümler silinmez.
+
+---
+
+## [v1.2.0] - 2026-12-14
+### Eklendi
+- **Saha Güvenliği & Telemetri ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Üst bara **Cardputer-Adv batarya yüzdesi** (`%`) eklendi.
+  - QMX+ CAT üzerinden RX'te canlı **S-Metre (`SM;`)**, TX'te canlı **SWR (`SW;`)** okuması eklendi.
+  - **BS170 Yüksek SWR Koruması:** TX sırasında SWR seçili eşiği (`2.00` / `2.50` / `3.00` / `OFF`) aşarsa TX anında kesilir (`TA0;`+`RX;` veya `KY0;`+`RX;`) ve kırmızı uyarı verilir.
+- **CW Manuel Loglama & ADIF Log Görüntüleyici ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - CW modunda `Fn+L` (veya Menü) ile hızlı QSO log penceresi (`DX Call`, `RST Snt`, `RST Rcv`) → `/qmx_log.adi`.
+  - FT8/FT4/WSPR'da `L` (CW'de `Fn+V` veya Menü) ile SD karttaki ADIF QSO kayıtlarını kaydırılabilir listede görüntüleme.
+- **FT8/FT4 Dijital Mod Geliştirmeleri ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - **Auto-DT Saat Senkronizasyonu (`A` tuşu / Menü):** GPS'siz saha kullanımı için çözümlenen istasyonların ortanca `DT` sapmasına göre saati otomatik ±0.1 sn içine çeker.
+  - **Boş Frekans Bulucu — Find Clear TX (`F` tuşu):** Son 15 sn peak-hold spektrumundan en sakin TX frekansını bulup kırmızı TX imlecini otomatik taşır.
+  - **Özel CQ (`Q` tuşu / Menü):** `CQ`, `CQ DX`, `CQ POTA`, `CQ SOTA` seçimi.
+  - **Worked-B4 Dupe Kontrolü:** `/qmx_log.adi` ve oturum içi loglardan aynı bandda daha önce çalışılmış istasyonları otomatik ayırır (soluk renk + `*` işareti).
+- **FT4 Modu (`7.5s`) & WSPR-2 Beacon Modu ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/wspr_engine.cpp](src/wspr_engine.cpp)):**
+  - `TAB` ile **`FT8 → FT4 → CW → WSPR`** arası geçiş ve her 11 band (160m–6m) için standart frekans presetleri.
+  - Tam K1JT **WSPR-2** (162 sembol, 1.4648 Hz aralıklı 4-FSK) kodlayıcı ve QMX+ kesirli `TA;` komutuyla çift dakikalarda otomatik 2 dakikalık yayılım testi beacon gönderimi.
+
+---
+
+## [v1.1.1] - 2026-12-14
+### Düzeltildi
+- **Menü & Overlay Flicker Giderildi ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - Esc (`` ` ``) menüsü ve tüm alt pencereler (`Settings`, `Band`, `Call/Grid/Time`, `CW Macros`, `Help`) artık 20 Hz sürekli yeniden çizilmiyor; sadece açıldığında veya tuş etkileşimi olduğunda (`ui_dirty`) çiziliyor.
+  - Overlay açıldığında geçici 8-bit çift tamponlu `220×100` sprite ile tek seferde ekrana basılıyor, kapanınca RAM serbest bırakılıyor.
+- **Sürüm Hiyerarşisi ([scripts/post_build_m5launcher.py](scripts/post_build_m5launcher.py)):**
+  - Derleme sonrası çıktıların `release/v<APP_VERSION>/QMX_FT8_CW_CardputerAdv_v<APP_VERSION>.bin` + `build_info.txt` ve `release/latest/` altında otomatik arşivlenmesi eklendi.
+
+---
+
+## [v1.1.0] - 2026-12-14
+### Eklendi
+- **Çevrimdışı CW Hoparlör Pratik Modu ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - QMX+ CAT bağlı değilken CW modunda yazılan metinler ve `Fn+1..4` makroları Cardputer-Adv ES8311 hoparlöründen / 3.5mm kulaklık çıkışından standart PARIS zamanlamasıyla Mors sesi olarak çalınır.
+  - Ayarlar menüsüne `Spk Vol` (`%0–%100`) kontrolü ve NVS kalıcı kaydı eklendi.
+  - Pratik çalarken üst barda turuncu `PRC` göstergesi, canlı CW ton LED'i ve `` ` `` ile anında durdurma desteği eklendi.
+
+---
+
+## [v1.0.0] - 2026-12-14
+### İlk Sürüm
+- **QMX+ Tek USB-C Host Sürücüsü ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp), [src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - ESP32-S3 USB-OTG Host üzerinden eşzamanlı USB CDC-ACM (CAT) ve USB UAC 1.0 (48 kHz 24-bit ses girişi).
+  - QMX+ doğrudan saf FSK FT8 ton üretimi (`TX;` + `TAxxxx.xx;` + Blackman-Harris `TA0;`/`RX;`), CW keyer (`KY;`/`KS;`) ve GPS/RTC saat senkronizasyonu (`TM;` kenar kilitleme).
+- **FT8 & CW DSP Motorları ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/cw_engine.cpp](src/cw_engine.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - `ft8_lib` tabanlı gerçek zamanlı FT8 çözücü/kodlayıcı ve Auto-QSO durum makinesi (PSRAM'siz ESP32-S3FN8 SRAM bütçesine optimize).
+  - Goertzel dar-bant adaptif CW çözücü (8–40 WPM).
+  - 1024-noktalı canlı renkli waterfall ve spektrum göstergesi.
+- **M5Launcher & Depolama ([src/storage.cpp](src/storage.cpp), [partitions_m5launcher.csv](partitions_m5launcher.csv)):**
+  - NVS ayar kaydı ve MicroSD `/qmx_log.adi` ADIF QSO loglama.
