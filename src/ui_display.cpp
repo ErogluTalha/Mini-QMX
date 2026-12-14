@@ -5,8 +5,10 @@
 #include "cw_engine.h"
 #include "ft8_engine.h"
 #include "storage.h"
+#include "qmx_usb_host.h"
 
 #include <M5Cardputer.h>
+#include <esp_heap_caps.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -587,7 +589,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
 
         const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
-        char items[17][34];
+        char items[18][34];
         snprintf(items[0],  34, "Callsign : %s", g_app.cfg.callsign);
         snprintf(items[1],  34, "Grid     : %s", g_app.cfg.grid);
         snprintf(items[2],  34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
@@ -609,10 +611,11 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         snprintf(items[12], 34, "Log CW QSO (-> SD ADIF)");
         snprintf(items[13], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
         snprintf(items[14], 34, "CW Macros (1-4)");
-        snprintf(items[15], 34, "Keybindings Help");
-        snprintf(items[16], 34, "Close Menu");
+        snprintf(items[15], 34, "USB Host Diagnostics");
+        snprintf(items[16], 34, "Keybindings Help");
+        snprintf(items[17], 34, "Close Menu");
 
-        const int total = 17;
+        const int total = 18;
         int cur = g_app.menu_cursor;
         if (cur < 0) cur = 0;
         if (cur >= total) cur = total - 1;
@@ -756,6 +759,46 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             d.drawString(row, ox + 8, y);
         }
     }
+    else if (g_app.overlay == UiOverlay::USB_DIAG) {
+        QmxUsbDiag dg;
+        qmx_usb_get_diag(&dg);
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("USB HOST DIAG  ([Esc/`] Close)", ox + 8, oy + 4);
+        d.drawFastHLine(ox + 4, oy + 14, ow - 8, COL_BORDER);
+
+        char l1[40], l2[40], l3[40], l4[40], l5[40], l6[40];
+        snprintf(l1, sizeof(l1), "Host:%ld Cli:%ld Ev:%lu/%lu",
+                 (long)dg.host_install_err, (long)dg.client_reg_err,
+                 (unsigned long)dg.new_dev_events, (unsigned long)dg.dev_gone_events);
+        snprintf(l2, sizeof(l2), "Dev:%04X:%04X CfgLen:%uB",
+                 (unsigned)dg.vid, (unsigned)dg.pid, (unsigned)dg.cfg_total_len);
+        snprintf(l3, sizeof(l3), "CDC:%s I:%d/%d EP:%02X/%02X E:%ld",
+                 dg.cat_ready ? "OK" : "--", (int)dg.cdc_ctrl_intf, (int)dg.cdc_data_intf,
+                 (unsigned)dg.cdc_in_ep, (unsigned)dg.cdc_out_ep, (long)dg.cdc_claim_err);
+        snprintf(l4, sizeof(l4), "UAC:%s I:%d A:%d EP:%02X M:%u",
+                 dg.uac_streaming ? "OK" : "--", (int)dg.uac_intf, (int)dg.uac_alt,
+                 (unsigned)dg.uac_in_ep, (unsigned)dg.uac_in_mps);
+        snprintf(l5, sizeof(l5), "Aud:%luHz %ub %uch Pk:%lu/%lu",
+                 (unsigned long)dg.uac_samplerate, (unsigned)dg.uac_bitres,
+                 (unsigned)dg.uac_channels, (unsigned long)dg.uac_pkts_ok,
+                 (unsigned long)dg.uac_pkts_err);
+        snprintf(l6, sizeof(l6), "CAT Rx:%lu Tx:%lu Heap:%uK",
+                 (unsigned long)dg.cat_rx_bytes, (unsigned long)dg.cat_tx_bytes,
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024));
+
+        d.setTextColor(dg.host_install_err == 0 ? COL_GREEN : COL_RED, 0x0861);
+        d.drawString(l1, ox + 6, oy + 18);
+        d.setTextColor(dg.connected ? COL_YELLOW : COL_DIM, 0x0861);
+        d.drawString(l2, ox + 6, oy + 31);
+        d.setTextColor(dg.cat_ready ? COL_GREEN : COL_TEXT, 0x0861);
+        d.drawString(l3, ox + 6, oy + 44);
+        d.setTextColor(dg.uac_streaming ? COL_GREEN : COL_TEXT, 0x0861);
+        d.drawString(l4, ox + 6, oy + 57);
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString(l5, ox + 6, oy + 70);
+        d.setTextColor(COL_TEXT, 0x0861);
+        d.drawString(l6, ox + 6, oy + 83);
+    }
     else if (g_app.overlay == UiOverlay::HELP) {
         d.setTextColor(COL_CYAN, 0x0861);
         d.drawString("KEYBINDINGS  ([Esc/`] Close)", ox + 8, oy + 4);
@@ -845,7 +888,12 @@ void ui_render_frame() {
         uint8_t dummy[SCREEN_W];
         while (audio_dsp_pop_waterfall_row(dummy)) {}
 
-        if (g_app.overlay != s_last_overlay || g_app.ui_dirty) {
+        // Live refresh USB_DIAG at 4 Hz so plug/unplug & packet counters update visibly
+        static uint32_t s_last_diag_ms = 0;
+        bool diag_tick = (g_app.overlay == UiOverlay::USB_DIAG && (millis() - s_last_diag_ms) >= 250);
+        if (diag_tick) s_last_diag_ms = millis();
+
+        if (g_app.overlay != s_last_overlay || g_app.ui_dirty || diag_tick) {
             s_last_overlay = g_app.overlay;
             g_app.ui_dirty = false;
             draw_overlay();

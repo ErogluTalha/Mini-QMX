@@ -33,6 +33,7 @@ enum class UiOverlay : uint8_t {
     CW_MACROS,      // Quick CW macro picker
     CW_LOG_QSO,     // Quick manual CW QSO logger -> SD ADIF
     VIEW_LOG,       // Scrollable SD /qmx_log.adi QSO viewer
+    USB_DIAG,       // Live USB Host / QMX+ enumeration diagnostics
     HELP            // Keybindings cheat sheet
 };
 

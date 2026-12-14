@@ -1,4 +1,8 @@
 .pio/
 .vscode/
+managed_components/
+sdkconfig.cardputer-adv
+sdkconfig.cardputer-adv.old
+dependencies.lock
 *.pyc
 __pycache__/

@@ -241,9 +241,12 @@ static void handle_menu_select() {
             g_app.menu_cursor = 0;
             break;
         case 15:
-            g_app.overlay = UiOverlay::HELP;
+            g_app.overlay = UiOverlay::USB_DIAG;
             break;
         case 16:
+            g_app.overlay = UiOverlay::HELP;
+            break;
+        case 17:
         default:
             g_app.overlay = UiOverlay::NONE;
             break;
@@ -327,7 +330,7 @@ static void handle_keyboard() {
             return;
         }
 
-        if (g_app.overlay == UiOverlay::HELP) {
+        if (g_app.overlay == UiOverlay::HELP || g_app.overlay == UiOverlay::USB_DIAG) {
             if (st.enter || first_ch != 0) {
                 g_app.overlay  = UiOverlay::NONE;
                 g_app.ui_dirty = true;
@@ -502,6 +505,9 @@ static void handle_keyboard() {
                 g_app.overlay     = UiOverlay::MENU;
                 g_app.menu_cursor = 0;
                 break;
+            case 'u':
+                g_app.overlay = UiOverlay::USB_DIAG;
+                break;
             case '?':
             case 'h':
                 g_app.overlay = UiOverlay::HELP;
@@ -578,6 +584,9 @@ static void handle_keyboard() {
                 g_app.overlay     = UiOverlay::MENU;
                 g_app.menu_cursor = 0;
                 break;
+            case 'u':
+                g_app.overlay = UiOverlay::USB_DIAG;
+                break;
             case 'l':
                 open_view_log_overlay();
                 break;
@@ -639,6 +648,8 @@ static void handle_keyboard() {
             if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
         } else if (c == 'h') {
             g_app.overlay = UiOverlay::HELP;
+        } else if (c == 'u') {
+            g_app.overlay = UiOverlay::USB_DIAG;
         }
         g_app.ui_dirty = true;
         return;
@@ -707,12 +718,13 @@ void setup() {
     M5Cardputer.Display.setTextColor(COL_GREEN, COL_BG);
     M5Cardputer.Display.drawString("Init DSP, FTx, WSPR & USB Host...", SCREEN_W / 2, 86);
 
+    // Initialize USB Host & CAT FIRST so USB DMA buffers get clean contiguous internal RAM!
+    qmx_cat_init();
+    bool usb_ok  = qmx_usb_host_init(audio_dsp_on_usb_audio, qmx_cat_on_rx_bytes);
     bool dsp_ok  = audio_dsp_init();
     cw_engine_init();
     bool ft8_ok  = ft8_engine_init();
     wspr_engine_init();
-    qmx_cat_init();
-    bool usb_ok  = qmx_usb_host_init(audio_dsp_on_usb_audio, qmx_cat_on_rx_bytes);
 
     xTaskCreatePinnedToCore(cat_poll_task, "qmx_cat", 3072, nullptr, 1, nullptr, 1);
 

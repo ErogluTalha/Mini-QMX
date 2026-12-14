@@ -25,6 +25,8 @@ def sha256_file(path):
 def create_source_snapshot(project_dir, zip_path):
     include_files = [
         "platformio.ini",
+        "CMakeLists.txt",
+        "sdkconfig.defaults",
         "partitions_m5launcher.csv",
         "CHANGELOG.md",
         "README.md",

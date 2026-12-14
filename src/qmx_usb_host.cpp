@@ -11,10 +11,13 @@
 #include <usb/usb_helpers.h>
 
 // ============================================================================
-// ESP32-S3 Composite USB Host Driver for QRP Labs QMX / QMX+
+// ESP32-S3 Composite USB Host Driver for QRP Labs QMX / QMX+ / QDX
 // Simultaneously claims:
 //   1. USB CDC-ACM (Control + Data Bulk IN/OUT) -> Kenwood/QMX CAT control
 //   2. USB UAC 1.0 (AudioStreaming Isochronous IN) -> 48 kHz 24-bit audio stream
+// Requires sdkconfig.defaults:
+//   CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048
+//   CONFIG_USB_HOST_HW_BUFFER_BIAS_IN=y
 // ============================================================================
 
 namespace {
@@ -24,12 +27,12 @@ constexpr int    kUacPktsPerXfer  = 8;     // 8 ms per transfer @ 1 ms FS frame
 constexpr size_t kCdcRxBufSize    = 256;
 constexpr size_t kCdcTxBufSize    = 128;
 
-// USB Audio Class descriptor constants
 constexpr uint8_t kUsbClassAudio       = 0x01;
 constexpr uint8_t kUsbSubClassAudioStr = 0x02;
 constexpr uint8_t kUsbClassCdcCtrl     = 0x02;
 constexpr uint8_t kUsbClassCdcData     = 0x0A;
 constexpr uint8_t kCsInterfaceDesc     = 0x24;
+constexpr uint8_t kCsEndpointDesc      = 0x25;
 constexpr uint8_t kUacFormatTypeSub    = 0x02;
 
 struct QmxUsbDev {
@@ -39,6 +42,21 @@ struct QmxUsbDev {
 
     volatile bool connected     = false;
     volatile bool shutting_down = false;
+
+    // Diagnostics
+    int32_t  host_install_err = -1;
+    int32_t  client_reg_err   = -1;
+    volatile uint32_t new_dev_events  = 0;
+    volatile uint32_t dev_gone_events = 0;
+    uint16_t vid           = 0;
+    uint16_t pid           = 0;
+    uint16_t cfg_total_len = 0;
+    int32_t  cdc_claim_err = 0;
+    int32_t  uac_claim_err = 0;
+    volatile uint32_t uac_pkts_ok  = 0;
+    volatile uint32_t uac_pkts_err = 0;
+    volatile uint32_t cat_rx_bytes = 0;
+    volatile uint32_t cat_tx_bytes = 0;
 
     // CDC-ACM endpoints
     bool     has_cdc       = false;
@@ -51,12 +69,13 @@ struct QmxUsbDev {
 
     // UAC AudioStreaming IN endpoint
     bool     has_uac        = false;
+    bool     uac_has_sr_ctl = false;
     int      uac_intf       = -1;
     int      uac_alt        = 0;
     uint8_t  uac_in_ep      = 0;
     uint16_t uac_in_mps     = 0;
     uint8_t  uac_channels   = 2;
-    uint8_t  uac_subframe   = 3;     // 3 bytes = 24-bit packed, 4 = 24-in-32, 2 = 16-bit
+    uint8_t  uac_subframe   = 3;
     uint8_t  uac_bitres     = 24;
     uint32_t uac_samplerate = 48000;
 
@@ -70,27 +89,28 @@ struct QmxUsbDev {
     SemaphoreHandle_t tx_done  = nullptr;
     volatile bool     ctrl_done_flag = false;
 
-    volatile bool new_dev_pending = false;
+    volatile bool new_dev_pending  = false;
     uint8_t       pending_dev_addr = 0;
     volatile bool dev_gone_pending = false;
 };
 
-static QmxUsbDev      s_usb;
-static qmx_audio_cb_t s_audio_cb  = nullptr;
+static QmxUsbDev       s_usb;
+static qmx_audio_cb_t  s_audio_cb = nullptr;
 static qmx_cat_rx_cb_t s_cat_cb   = nullptr;
-static float          s_pcm_scratch[512]; // Used strictly on USB client task thread
+static float           s_pcm_scratch[512];
 
 // ----------------------------------------------------------------------------
-// Descriptor parser for QMX+ composite USB device (CDC-ACM + UAC 1.0)
+// Descriptor parser for QMX / QMX+ / QDX composite USB device (CDC-ACM + UAC 1.0)
 // ----------------------------------------------------------------------------
 static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
-    s_usb.has_cdc       = false;
-    s_usb.cdc_ctrl_intf = -1;
-    s_usb.cdc_data_intf = -1;
-    s_usb.cdc_in_ep     = 0;
-    s_usb.cdc_out_ep    = 0;
+    s_usb.has_cdc        = false;
+    s_usb.cdc_ctrl_intf  = -1;
+    s_usb.cdc_data_intf  = -1;
+    s_usb.cdc_in_ep      = 0;
+    s_usb.cdc_out_ep     = 0;
 
     s_usb.has_uac        = false;
+    s_usb.uac_has_sr_ctl = false;
     s_usb.uac_intf       = -1;
     s_usb.uac_alt        = 0;
     s_usb.uac_in_ep      = 0;
@@ -102,13 +122,14 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
 
     const uint8_t* p = reinterpret_cast<const uint8_t*>(cfg);
     const size_t total_len = cfg->wTotalLength;
+    s_usb.cfg_total_len = (uint16_t)total_len;
 
     int cur_intf     = -1;
     int cur_alt      = 0;
     uint8_t cur_cls  = 0;
     uint8_t cur_sub  = 0;
+    bool    last_was_uac_in_ep = false;
 
-    // Temporary parsed format for the current UAC alt setting
     uint8_t  alt_ch   = 2;
     uint8_t  alt_subf = 3;
     uint8_t  alt_bits = 24;
@@ -125,13 +146,13 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
             cur_alt  = p[off + 3];
             cur_cls  = p[off + 5];
             cur_sub  = p[off + 6];
+            last_was_uac_in_ep = false;
 
             if (cur_cls == kUsbClassCdcCtrl && s_usb.cdc_ctrl_intf < 0) {
                 s_usb.cdc_ctrl_intf = cur_intf;
             } else if (cur_cls == kUsbClassCdcData && s_usb.cdc_data_intf < 0) {
                 s_usb.cdc_data_intf = cur_intf;
             }
-            // Reset per-alt UAC format defaults
             alt_ch   = 2;
             alt_subf = 3;
             alt_bits = 24;
@@ -140,13 +161,12 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
         else if (bType == kCsInterfaceDesc && cur_cls == kUsbClassAudio &&
                  cur_sub == kUsbSubClassAudioStr && bLen >= 11) {
             uint8_t subtype = p[off + 2];
-            if (subtype == kUacFormatTypeSub && p[off + 3] == 0x01) { // FORMAT_TYPE_I
+            if (subtype == kUacFormatTypeSub && p[off + 3] == 0x01) {
                 alt_ch   = p[off + 4];
                 alt_subf = p[off + 5];
                 alt_bits = p[off + 6];
                 uint8_t sam_type = p[off + 7];
                 if (sam_type >= 1 && bLen >= 11) {
-                    // Pick 48000 if listed, else first discrete sample rate
                     uint32_t first_sr = (uint32_t)p[off + 8] | ((uint32_t)p[off + 9] << 8) | ((uint32_t)p[off + 10] << 16);
                     alt_rate = first_sr;
                     for (uint8_t k = 0; k < sam_type; ++k) {
@@ -167,8 +187,8 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
             uint8_t  ep_attr = p[off + 3] & 0x03;
             uint16_t ep_mps  = (uint16_t)p[off + 4] | ((uint16_t)p[off + 5] << 8);
             bool     is_in   = (ep_addr & 0x80) != 0;
+            last_was_uac_in_ep = false;
 
-            // CDC Data Bulk IN / OUT
             if (cur_cls == kUsbClassCdcData && cur_intf == s_usb.cdc_data_intf && ep_attr == 2) {
                 if (is_in && s_usb.cdc_in_ep == 0) {
                     s_usb.cdc_in_ep  = ep_addr;
@@ -178,10 +198,8 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
                     s_usb.cdc_out_mps = (ep_mps > 0) ? ep_mps : 64;
                 }
             }
-            // UAC AudioStreaming Isochronous IN
             else if (cur_cls == kUsbClassAudio && cur_sub == kUsbSubClassAudioStr &&
                      cur_alt > 0 && ep_attr == 1 && is_in) {
-                // Prefer first valid 48 kHz streaming IN interface
                 if (!s_usb.has_uac || (alt_rate == 48000 && s_usb.uac_samplerate != 48000)) {
                     s_usb.has_uac        = true;
                     s_usb.uac_intf       = cur_intf;
@@ -192,7 +210,16 @@ static void parse_qmx_descriptors(const usb_config_desc_t* cfg) {
                     s_usb.uac_subframe   = (alt_subf >= 2 && alt_subf <= 4) ? alt_subf : 3;
                     s_usb.uac_bitres     = alt_bits;
                     s_usb.uac_samplerate = (alt_rate >= 8000 && alt_rate <= 96000) ? alt_rate : 48000;
+                    s_usb.uac_has_sr_ctl = false;
+                    last_was_uac_in_ep   = true;
                 }
+            }
+        }
+        else if (bType == kCsEndpointDesc && last_was_uac_in_ep && bLen >= 4) {
+            // UAC 1.0 Class-Specific AS Isochronous Audio Data Endpoint Descriptor
+            // bmAttributes bit 0 = Sampling Frequency Control supported
+            if (p[off + 2] == 0x01) {
+                s_usb.uac_has_sr_ctl = ((p[off + 3] & 0x01) != 0);
             }
         }
 
@@ -215,11 +242,13 @@ static void cdc_tx_xfer_cb(usb_transfer_t* xfer) {
 
 static void cdc_rx_xfer_cb(usb_transfer_t* xfer) {
     if (xfer->status == USB_TRANSFER_STATUS_COMPLETED && xfer->actual_num_bytes > 0) {
+        s_usb.cat_rx_bytes = s_usb.cat_rx_bytes + (uint32_t)xfer->actual_num_bytes;
         if (s_cat_cb) {
             s_cat_cb(xfer->data_buffer, xfer->actual_num_bytes);
         }
     }
-    if (s_usb.connected && !s_usb.shutting_down && s_usb.dev_hdl) {
+    if (s_usb.connected && !s_usb.shutting_down && s_usb.dev_hdl &&
+        (xfer->status == USB_TRANSFER_STATUS_COMPLETED || xfer->status == USB_TRANSFER_STATUS_TIMED_OUT)) {
         usb_host_transfer_submit(xfer);
     }
 }
@@ -237,11 +266,11 @@ static void uac_rx_xfer_cb(usb_transfer_t* xfer) {
         const usb_isoc_packet_desc_t* pkt = &xfer->isoc_packet_desc[i];
         if (pkt->status == USB_TRANSFER_STATUS_COMPLETED && pkt->actual_num_bytes >= frame_bytes && frame_bytes > 0) {
             g_app.usb_audio_pkts = g_app.usb_audio_pkts + 1;
+            s_usb.uac_pkts_ok    = s_usb.uac_pkts_ok + 1;
             const uint8_t* ptr = base + offset;
             size_t n_frames = pkt->actual_num_bytes / frame_bytes;
             if (n_frames > 512) n_frames = 512;
 
-            // Convert Channel 0 (Left) to normalized float [-1.0, +1.0]
             if (subf == 3) {
                 constexpr float kScale24 = 1.0f / 8388608.0f;
                 for (size_t n = 0; n < n_frames; ++n) {
@@ -255,14 +284,13 @@ static void uac_rx_xfer_cb(usb_transfer_t* xfer) {
                     const uint8_t* s = ptr + n * frame_bytes;
                     int32_t v = (int32_t)((uint32_t)s[0] | ((uint32_t)s[1] << 8) |
                                           ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 24));
-                    // Handle 24-bit right-aligned in 32-bit slot vs left-aligned 32-bit
                     if (s_usb.uac_bitres <= 24 && (v <= 8388607 && v >= -8388608)) {
                         s_pcm_scratch[n] = (float)v * (1.0f / 8388608.0f);
                     } else {
                         s_pcm_scratch[n] = (float)v * kScale32;
                     }
                 }
-            } else { // 16-bit PCM
+            } else {
                 constexpr float kScale16 = 1.0f / 32768.0f;
                 for (size_t n = 0; n < n_frames; ++n) {
                     const uint8_t* s = ptr + n * frame_bytes;
@@ -274,18 +302,21 @@ static void uac_rx_xfer_cb(usb_transfer_t* xfer) {
             if (s_audio_cb && n_frames > 0) {
                 s_audio_cb(s_pcm_scratch, n_frames, s_usb.uac_samplerate);
             }
+        } else if (pkt->status != USB_TRANSFER_STATUS_COMPLETED) {
+            s_usb.uac_pkts_err = s_usb.uac_pkts_err + 1;
         }
-        // ESP-IDF places each isoc packet at fixed num_bytes stride in data_buffer
         offset += pkt->num_bytes;
     }
 
-    if (s_usb.connected && !s_usb.shutting_down && s_usb.dev_hdl) {
+    if (s_usb.connected && !s_usb.shutting_down && s_usb.dev_hdl &&
+        xfer->status != USB_TRANSFER_STATUS_NO_DEVICE &&
+        xfer->status != USB_TRANSFER_STATUS_CANCELED) {
         usb_host_transfer_submit(xfer);
     }
 }
 
 // ----------------------------------------------------------------------------
-// Synchronous Control Transfer helper (CDC SET_LINE_CODING / SET_CONTROL_LINE_STATE)
+// Control Transfer helper (pumps client events while waiting on client task!)
 // ----------------------------------------------------------------------------
 static bool send_ctrl_req(uint8_t bmRequestType, uint8_t bRequest,
                           uint16_t wValue, uint16_t wIndex,
@@ -300,11 +331,11 @@ static bool send_ctrl_req(uint8_t bmRequestType, uint8_t bRequest,
     if (payload && wLength > 0) {
         memcpy(s_usb.ctrl_xfer->data_buffer + sizeof(usb_setup_packet_t), payload, wLength);
     }
-    s_usb.ctrl_xfer->device_handle = s_usb.dev_hdl;
+    s_usb.ctrl_xfer->device_handle    = s_usb.dev_hdl;
     s_usb.ctrl_xfer->bEndpointAddress = 0;
-    s_usb.ctrl_xfer->num_bytes = sizeof(usb_setup_packet_t) + wLength;
-    s_usb.ctrl_xfer->callback = ctrl_xfer_cb;
-    s_usb.ctrl_xfer->context = nullptr;
+    s_usb.ctrl_xfer->num_bytes        = sizeof(usb_setup_packet_t) + wLength;
+    s_usb.ctrl_xfer->callback         = ctrl_xfer_cb;
+    s_usb.ctrl_xfer->context          = nullptr;
 
     s_usb.ctrl_done_flag = false;
     esp_err_t err = usb_host_transfer_submit_control(s_usb.client_hdl, s_usb.ctrl_xfer);
@@ -327,6 +358,12 @@ static void open_qmx_device(uint8_t dev_addr) {
     }
     s_usb.dev_addr = dev_addr;
 
+    const usb_device_desc_t* dev_desc = nullptr;
+    if (usb_host_get_device_descriptor(s_usb.dev_hdl, &dev_desc) == ESP_OK && dev_desc) {
+        s_usb.vid = dev_desc->idVendor;
+        s_usb.pid = dev_desc->idProduct;
+    }
+
     const usb_config_desc_t* cfg_desc = nullptr;
     if (usb_host_get_active_config_descriptor(s_usb.dev_hdl, &cfg_desc) != ESP_OK || !cfg_desc) {
         usb_host_device_close(s_usb.client_hdl, s_usb.dev_hdl);
@@ -336,7 +373,11 @@ static void open_qmx_device(uint8_t dev_addr) {
 
     parse_qmx_descriptors(cfg_desc);
     s_usb.shutting_down = false;
-    s_usb.connected = true;
+    s_usb.connected     = true;
+    s_usb.cdc_claim_err = 0;
+    s_usb.uac_claim_err = 0;
+    s_usb.uac_pkts_ok   = 0;
+    s_usb.uac_pkts_err  = 0;
     g_app.usb_connected = true;
 
     // 1. Setup CDC-ACM for CAT
@@ -345,6 +386,7 @@ static void open_qmx_device(uint8_t dev_addr) {
             usb_host_interface_claim(s_usb.client_hdl, s_usb.dev_hdl, s_usb.cdc_ctrl_intf, 0);
         }
         esp_err_t e = usb_host_interface_claim(s_usb.client_hdl, s_usb.dev_hdl, s_usb.cdc_data_intf, 0);
+        s_usb.cdc_claim_err = (int32_t)e;
         if (e == ESP_OK) {
             // CDC SET_LINE_CODING: 9600 baud, 1 stop bit, no parity, 8 data bits
             uint8_t line_coding[7] = { 0x80, 0x25, 0x00, 0x00, 0x00, 0x00, 0x08 };
@@ -353,7 +395,6 @@ static void open_qmx_device(uint8_t dev_addr) {
             // CDC SET_CONTROL_LINE_STATE: DTR=1, RTS=1
             send_ctrl_req(0x21, 0x22, 0x0003, ctrl_idx, nullptr, 0);
 
-            // Start continuous Bulk IN polling
             if (!s_usb.cdc_rx_xfer) {
                 usb_host_transfer_alloc(kCdcRxBufSize, 0, &s_usb.cdc_rx_xfer);
             }
@@ -361,11 +402,11 @@ static void open_qmx_device(uint8_t dev_addr) {
                 usb_host_transfer_alloc(kCdcTxBufSize, 0, &s_usb.cdc_tx_xfer);
             }
             if (s_usb.cdc_rx_xfer) {
-                s_usb.cdc_rx_xfer->device_handle = s_usb.dev_hdl;
+                s_usb.cdc_rx_xfer->device_handle    = s_usb.dev_hdl;
                 s_usb.cdc_rx_xfer->bEndpointAddress = s_usb.cdc_in_ep;
-                s_usb.cdc_rx_xfer->num_bytes = s_usb.cdc_in_mps;
-                s_usb.cdc_rx_xfer->callback = cdc_rx_xfer_cb;
-                s_usb.cdc_rx_xfer->context = nullptr;
+                s_usb.cdc_rx_xfer->num_bytes        = s_usb.cdc_in_mps;
+                s_usb.cdc_rx_xfer->callback         = cdc_rx_xfer_cb;
+                s_usb.cdc_rx_xfer->context          = nullptr;
                 if (usb_host_transfer_submit(s_usb.cdc_rx_xfer) == ESP_OK) {
                     g_app.cat_ready = true;
                 }
@@ -377,14 +418,17 @@ static void open_qmx_device(uint8_t dev_addr) {
     if (s_usb.has_uac && s_usb.uac_in_mps > 0) {
         esp_err_t e = usb_host_interface_claim(s_usb.client_hdl, s_usb.dev_hdl,
                                                s_usb.uac_intf, s_usb.uac_alt);
+        s_usb.uac_claim_err = (int32_t)e;
         if (e == ESP_OK) {
-            // Optional UAC 1.0 SET_CUR sample rate on endpoint (ignored cleanly if fixed 48kHz)
-            uint8_t sr_bytes[3] = {
-                (uint8_t)(s_usb.uac_samplerate & 0xFF),
-                (uint8_t)((s_usb.uac_samplerate >> 8) & 0xFF),
-                (uint8_t)((s_usb.uac_samplerate >> 16) & 0xFF)
-            };
-            send_ctrl_req(0x22, 0x01, 0x0100, s_usb.uac_in_ep, sr_bytes, 3);
+            // Only send UAC 1.0 SET_CUR sample rate if endpoint explicitly supports it
+            if (s_usb.uac_has_sr_ctl) {
+                uint8_t sr_bytes[3] = {
+                    (uint8_t)(s_usb.uac_samplerate & 0xFF),
+                    (uint8_t)((s_usb.uac_samplerate >> 8) & 0xFF),
+                    (uint8_t)((s_usb.uac_samplerate >> 16) & 0xFF)
+                };
+                send_ctrl_req(0x22, 0x01, 0x0100, s_usb.uac_in_ep, sr_bytes, 3);
+            }
 
             const size_t xfer_bytes = (size_t)kUacPktsPerXfer * (size_t)s_usb.uac_in_mps;
             int started = 0;
@@ -421,7 +465,7 @@ static void open_qmx_device(uint8_t dev_addr) {
     } else if (g_app.uac_streaming) {
         app_set_toast("QMX+ AUDIO OK (No CAT)", 3000);
     } else {
-        app_set_toast("USB Dev: Not QMX+", 3000);
+        app_set_toast("USB Enum: Check USB Diag", 3000);
     }
 }
 
@@ -435,7 +479,6 @@ static void close_qmx_device() {
     g_app.uac_streaming = false;
     g_app.radio_tx      = false;
 
-    // Halt & flush active endpoints so pending transfers return cleanly
     if (s_usb.has_cdc) {
         usb_host_endpoint_halt(s_usb.dev_hdl, s_usb.cdc_in_ep);
         usb_host_endpoint_flush(s_usb.dev_hdl, s_usb.cdc_in_ep);
@@ -447,7 +490,6 @@ static void close_qmx_device() {
         usb_host_endpoint_flush(s_usb.dev_hdl, s_usb.uac_in_ep);
     }
 
-    // Drain any returning callbacks briefly
     for (int i = 0; i < 10; ++i) {
         usb_host_client_handle_events(s_usb.client_hdl, pdMS_TO_TICKS(15));
     }
@@ -472,10 +514,12 @@ static void close_qmx_device() {
 static void client_event_cb(const usb_host_client_event_msg_t* event_msg, void* arg) {
     switch (event_msg->event) {
         case USB_HOST_CLIENT_EVENT_NEW_DEV:
+            s_usb.new_dev_events   = s_usb.new_dev_events + 1;
             s_usb.pending_dev_addr = event_msg->new_dev.address;
             s_usb.new_dev_pending  = true;
             break;
         case USB_HOST_CLIENT_EVENT_DEV_GONE:
+            s_usb.dev_gone_events  = s_usb.dev_gone_events + 1;
             s_usb.dev_gone_pending = true;
             break;
         default:
@@ -483,7 +527,6 @@ static void client_event_cb(const usb_host_client_event_msg_t* event_msg, void* 
     }
 }
 
-// Dedicated USB Host Library daemon task (Core 0)
 static void usb_host_daemon_task(void* arg) {
     while (true) {
         uint32_t event_flags = 0;
@@ -494,7 +537,6 @@ static void usb_host_daemon_task(void* arg) {
     }
 }
 
-// Dedicated QMX+ USB Host client task (Core 0)
 static void qmx_usb_client_task(void* arg) {
     usb_host_client_config_t client_cfg = {
         .is_synchronous = false,
@@ -505,12 +547,17 @@ static void qmx_usb_client_task(void* arg) {
         }
     };
 
-    if (usb_host_client_register(&client_cfg, &s_usb.client_hdl) != ESP_OK) {
+    esp_err_t cerr = usb_host_client_register(&client_cfg, &s_usb.client_hdl);
+    s_usb.client_reg_err = (int32_t)cerr;
+    if (cerr != ESP_OK) {
         vTaskDelete(nullptr);
         return;
     }
 
     usb_host_transfer_alloc(64, 0, &s_usb.ctrl_xfer);
+
+    // Fallback scan for any device already attached at boot before client registered
+    uint32_t last_scan_ms = millis();
 
     while (true) {
         usb_host_client_handle_events(s_usb.client_hdl, pdMS_TO_TICKS(20));
@@ -524,6 +571,15 @@ static void qmx_usb_client_task(void* arg) {
             uint8_t addr = s_usb.pending_dev_addr;
             open_qmx_device(addr);
         }
+        // Periodic fallback check if connected == false (catches already-plugged devices)
+        if (!s_usb.connected && !s_usb.dev_hdl && (millis() - last_scan_ms) >= 1000) {
+            last_scan_ms = millis();
+            uint8_t dev_addrs[4];
+            int num_devs = 0;
+            if (usb_host_device_addr_list_fill(4, dev_addrs, &num_devs) == ESP_OK && num_devs > 0) {
+                open_qmx_device(dev_addrs[0]);
+            }
+        }
     }
 }
 
@@ -533,15 +589,15 @@ bool qmx_usb_host_init(qmx_audio_cb_t audio_cb, qmx_cat_rx_cb_t cat_rx_cb) {
     s_audio_cb = audio_cb;
     s_cat_cb   = cat_rx_cb;
 
-    s_usb.tx_mutex  = xSemaphoreCreateMutex();
-    s_usb.tx_done   = xSemaphoreCreateBinary();
+    s_usb.tx_mutex = xSemaphoreCreateMutex();
+    s_usb.tx_done  = xSemaphoreCreateBinary();
 
-    usb_host_config_t host_cfg = {
-        .skip_phy_setup = false,
-        .intr_flags = ESP_INTR_FLAG_LEVEL1,
-    };
+    usb_host_config_t host_cfg = {};
+    host_cfg.skip_phy_setup = false;
+    host_cfg.intr_flags     = ESP_INTR_FLAG_LEVEL1;
 
     esp_err_t err = usb_host_install(&host_cfg);
+    s_usb.host_install_err = (int32_t)err;
     if (err != ESP_OK) {
         return false;
     }
@@ -575,6 +631,9 @@ bool qmx_usb_cdc_write(const uint8_t* data, size_t len) {
     if (err == ESP_OK) {
         ok = (xSemaphoreTake(s_usb.tx_done, pdMS_TO_TICKS(150)) == pdTRUE) &&
              (s_usb.cdc_tx_xfer->status == USB_TRANSFER_STATUS_COMPLETED);
+        if (ok) {
+            s_usb.cat_tx_bytes = s_usb.cat_tx_bytes + (uint32_t)len;
+        }
     }
 
     xSemaphoreGive(s_usb.tx_mutex);
@@ -587,3 +646,35 @@ bool     qmx_usb_is_uac_streaming()   { return g_app.uac_streaming; }
 uint32_t qmx_usb_get_sample_rate()    { return s_usb.uac_samplerate; }
 uint8_t  qmx_usb_get_subframe_bytes() { return s_usb.uac_subframe; }
 uint8_t  qmx_usb_get_channels()       { return s_usb.uac_channels; }
+
+void qmx_usb_get_diag(QmxUsbDiag* out) {
+    if (!out) return;
+    out->host_install_err = s_usb.host_install_err;
+    out->client_reg_err   = s_usb.client_reg_err;
+    out->new_dev_events   = s_usb.new_dev_events;
+    out->dev_gone_events  = s_usb.dev_gone_events;
+    out->vid              = s_usb.vid;
+    out->pid              = s_usb.pid;
+    out->cfg_total_len    = s_usb.cfg_total_len;
+    out->cdc_ctrl_intf    = (int8_t)s_usb.cdc_ctrl_intf;
+    out->cdc_data_intf    = (int8_t)s_usb.cdc_data_intf;
+    out->cdc_in_ep        = s_usb.cdc_in_ep;
+    out->cdc_out_ep       = s_usb.cdc_out_ep;
+    out->cdc_claim_err    = s_usb.cdc_claim_err;
+    out->uac_intf         = (int8_t)s_usb.uac_intf;
+    out->uac_alt          = (int8_t)s_usb.uac_alt;
+    out->uac_in_ep        = s_usb.uac_in_ep;
+    out->uac_in_mps       = s_usb.uac_in_mps;
+    out->uac_channels     = s_usb.uac_channels;
+    out->uac_subframe     = s_usb.uac_subframe;
+    out->uac_bitres       = s_usb.uac_bitres;
+    out->uac_samplerate   = s_usb.uac_samplerate;
+    out->uac_claim_err    = s_usb.uac_claim_err;
+    out->uac_pkts_ok      = s_usb.uac_pkts_ok;
+    out->uac_pkts_err     = s_usb.uac_pkts_err;
+    out->cat_rx_bytes     = s_usb.cat_rx_bytes;
+    out->cat_tx_bytes     = s_usb.cat_tx_bytes;
+    out->connected        = s_usb.connected;
+    out->cat_ready        = g_app.cat_ready;
+    out->uac_streaming    = g_app.uac_streaming;
+}

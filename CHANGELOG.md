@@ -5,6 +5,23 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.1] - 2026-12-14
+### Düzeltildi (QMX+ USB-C Doğrudan Bağlantı Fix!)
+- **QMX+ Composite USB-C Enumeration Çözüldü ([platformio.ini](platformio.ini), [sdkconfig.defaults](sdkconfig.defaults)):**
+  - Hibrit **Arduino + ESP-IDF 5.4** derleme yapısına geçilerek ESP-IDF USB Host yığını kaynaktan özel `sdkconfig.defaults` ile derlendi:
+    - `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048` (önceki hazır Arduino kütüphanesindeki `256 B` limiti, QMX+'ın >256 B bileşik CDC+UAC konfigürasyon tanımlayıcısını keserek bağlantıyı engelliyordu!)
+    - `CONFIG_USB_HOST_HW_BUFFER_BIAS_IN=y` (ESP32-S3 USB FIFO'su 48 kHz 24-bit UAC Isochronous IN ses akışı için optimize edildi)
+    - `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y` (ikincil USB-Serial-JTAG konsolu kapatılarak GPIO 19/20 USB-OTG PHY tamamen USB Host'a bırakıldı)
+    - QMX+ STM32F446 zamanlamalarına uyumlu USB Reset/Recovery süreleri (`50 ms` / `100 ms`).
+- **USB Host Sürücüsü İyileştirildi ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**
+  - Açılışta önceden takılı olan QMX+ cihazlarını otomatik tarama (`usb_host_device_addr_list_fill`) eklendi.
+  - UAC `SET_CUR` yalnızca cihaz gerçekten örnekleme hızı kontrolü destekliyorsa gönderiliyor (sabit 48 kHz QMX+ EP0 kararlılığı).
+  - USB Host başlatma sırası `ft8_engine_init()` öncesine alınarak temiz DMA belleği garantilendi.
+### Eklendi
+- **Canlı USB Host Tanı Ekranı (`U` veya `Menü → USB Host Diagnostics`):** Host kurulum kodu, algılanan `VID:PID`, Config Descriptor boyutu, CDC/UAC arayüz & endpoint'leri, ses paket sayacı ve CAT RX/TX byte sayaçlarını canlı (4 Hz) gösterir.
+
+---
+
 ## [v1.2.0] - 2026-12-14
 ### Eklendi
 - **Saha Güvenliği & Telemetri ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**

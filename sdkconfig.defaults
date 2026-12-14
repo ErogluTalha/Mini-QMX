@@ -1,0 +1,43 @@
+# ============================================================================
+# ESP-IDF 5.4 sdkconfig.defaults for Mini-QMX on M5Stack Cardputer-Adv
+# Solves QMX+ Composite USB-C Enumeration & 48kHz 24-bit UAC IN Streaming!
+# ============================================================================
+
+# --- Arduino on ESP-IDF ---
+CONFIG_AUTOSTART_ARDUINO=y
+CONFIG_ARDUINO_LOOP_STACK_SIZE=8192
+CONFIG_FREERTOS_HZ=1000
+
+# --- CPU & Flash (ESP32-S3FN8, 8MB QIO, No PSRAM) ---
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_m5launcher.csv"
+
+# --- CRITICAL: Disable USB-Serial-JTAG & USB-CDC Console so USB-OTG Host owns GPIO 19/20 ---
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# CONFIG_ESP_CONSOLE_USB_CDC is not set
+# CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG is not set
+
+# --- CRITICAL: USB Host settings required for QMX+ Composite Device (CDC + UAC 24-bit/48k) ---
+# Prebuilt Arduino libs use 256 bytes, which truncates/fails QMX+ >256B Config Descriptor!
+CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048
+# Bias ESP32-S3 200-line USB FIFO for Isochronous IN (48kHz 24-bit stereo = 288 B/ms)
+# CONFIG_USB_HOST_HW_BUFFER_BIAS_BALANCED is not set
+CONFIG_USB_HOST_HW_BUFFER_BIAS_IN=y
+# CONFIG_USB_HOST_HW_BUFFER_BIAS_PERIODIC_OUT is not set
+CONFIG_USB_HOST_DEBOUNCE_DELAY_MS=250
+CONFIG_USB_HOST_RESET_HOLD_MS=50
+CONFIG_USB_HOST_RESET_RECOVERY_MS=100
+CONFIG_USB_HOST_SET_ADDR_RECOVERY_MS=30
+CONFIG_USB_HOST_RESUME_HOLD_MS=30
+CONFIG_USB_HOST_RESUME_RECOVERY_MS=20
+CONFIG_USB_HOST_SUSPEND_ENTRY_MS=20
+# CONFIG_USB_HOST_HUBS_SUPPORTED is not set
+
+# --- Disable Bluetooth to maximize internal SRAM headroom ---
+# CONFIG_BT_ENABLED is not set
