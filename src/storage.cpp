@@ -120,6 +120,7 @@ void storage_load_config(StationConfig* cfg) {
     cfg->wspr_tx_hz     = WSPR_DEFAULT_HZ;
     cfg->ft8_auto_seq   = true;
     cfg->ft8_tx_even    = true;
+    cfg->rx_audio_mon   = true;
 
     if (!s_prefs.begin(kNvsNamespace, true)) return;
 
@@ -161,6 +162,7 @@ void storage_load_config(StationConfig* cfg) {
 
     cfg->ft8_auto_seq = s_prefs.getBool("autoseq", true);
     cfg->ft8_tx_even  = s_prefs.getBool("even", true);
+    cfg->rx_audio_mon = s_prefs.getBool("rxaud", true);
 
     s_prefs.end();
 }
@@ -182,6 +184,7 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUShort("wsprhz", cfg->wspr_tx_hz);
     s_prefs.putBool("autoseq", cfg->ft8_auto_seq);
     s_prefs.putBool("even", cfg->ft8_tx_even);
+    s_prefs.putBool("rxaud", cfg->rx_audio_mon);
     s_prefs.end();
 }
 

@@ -3,6 +3,9 @@
 #include "cw_engine.h"
 #include "ft8_engine.h"
 
+#include <M5Cardputer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -68,6 +71,64 @@ static float             s_buf6k[64];
 
 static float             s_peak_hold = 0.0f;
 static uint32_t          s_peak_cnt  = 0;
+
+// Lock-free 12 kHz RX Audio Monitor -> Cardputer-Adv ES8311 Speaker / 3.5mm Jack
+constexpr size_t         kMonRingSize   = 1024; // 85 ms @ 12 kHz (2 KB)
+constexpr size_t         kMonChunkLen   = 240;  // 20 ms chunks
+constexpr int            kMonNumBufs    = 3;    // Triple buffer required by M5Unified playRaw
+constexpr int            kMonSpkChannel = 1;    // Channel 1 (keeps ch 0 free for CW practice tone)
+static int16_t           s_mon_ring[kMonRingSize];
+static volatile uint32_t s_mon_head     = 0;
+static volatile uint32_t s_mon_tail     = 0;
+static int16_t           s_mon_bufs[kMonNumBufs][kMonChunkLen];
+static int               s_mon_buf_idx  = 0;
+
+static void rx_audio_mon_task(void* arg) {
+    bool was_playing = false;
+    while (true) {
+        bool allow = g_app.cfg.rx_audio_mon &&
+                     g_app.uac_streaming &&
+                     g_app.cfg.spk_volume > 0 &&
+                     !g_app.radio_tx &&
+                     !g_app.ft8_tx_active &&
+                     !g_app.wspr_tx_active &&
+                     !g_app.cw_practice_active;
+
+        if (!allow) {
+            if (was_playing) {
+                M5Cardputer.Speaker.stop(kMonSpkChannel);
+                was_playing = false;
+            }
+            s_mon_tail = s_mon_head;
+            vTaskDelay(pdMS_TO_TICKS(25));
+            continue;
+        }
+
+        uint32_t head  = s_mon_head;
+        uint32_t tail  = s_mon_tail;
+        uint32_t avail = (head >= tail) ? (head - tail) : (kMonRingSize - tail + head);
+
+        if (avail >= kMonChunkLen && M5Cardputer.Speaker.isPlaying(kMonSpkChannel) < 2) {
+            // If buffer got overly full (> 3 chunks), drop oldest to keep latency low (~25 ms)
+            if (avail > kMonChunkLen * 3) {
+                tail = (head + kMonRingSize - kMonChunkLen * 2) % kMonRingSize;
+            }
+            int16_t* dst = s_mon_bufs[s_mon_buf_idx];
+            s_mon_buf_idx = (s_mon_buf_idx + 1) % kMonNumBufs;
+            for (size_t i = 0; i < kMonChunkLen; ++i) {
+                dst[i] = s_mon_ring[tail];
+                tail = (tail + 1) % kMonRingSize;
+            }
+            s_mon_tail = tail;
+
+            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+            M5Cardputer.Speaker.playRaw(dst, kMonChunkLen, DSP_SAMPLE_RATE, false, 1, kMonSpkChannel, false);
+            was_playing = true;
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+    }
+}
 
 static void compute_waterfall_frame() {
     if (!s_wf_fft_cfg || !s_wf_time || !s_wf_freq) return;
@@ -162,6 +223,7 @@ bool audio_dsp_init() {
     }
     memset(s_spec_smooth, 0, sizeof(s_spec_smooth));
     memset(s_bin_peak_hold, 0, sizeof(s_bin_peak_hold));
+    xTaskCreatePinnedToCore(rx_audio_mon_task, "rx_mon", 2560, nullptr, 3, nullptr, 1);
     return true;
 }
 
@@ -189,6 +251,18 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
         s_decim4_phase = 0;
 
         if (n12 < 128) s_buf12k[n12++] = y48;
+
+        // Push 12 kHz sample to RX Audio Monitor ring (soft-boosted for crisp ES8311 listening)
+        if (g_app.cfg.rx_audio_mon && !g_app.radio_tx && !g_app.cw_practice_active) {
+            uint32_t next = (s_mon_head + 1) % kMonRingSize;
+            if (next != s_mon_tail) {
+                float boosted = y48 * 3.0f;
+                if (boosted > 1.0f)       boosted = 1.0f;
+                else if (boosted < -1.0f) boosted = -1.0f;
+                s_mon_ring[s_mon_head] = (int16_t)(boosted * 28000.0f);
+                s_mon_head = next;
+            }
+        }
 
         s_wf_ring[WF_FFT_SIZE - WF_FFT_HOP + s_wf_hop_cnt] = y48;
         if (++s_wf_hop_cnt >= WF_FFT_HOP) {
@@ -253,4 +327,9 @@ uint16_t audio_dsp_find_clear_tx_hz(uint16_t min_hz, uint16_t max_hz) {
     if (snapped < min_hz) snapped = min_hz;
     if (snapped > max_hz) snapped = max_hz;
     return snapped;
+}
+
+void audio_dsp_stop_rx_monitor() {
+    s_mon_tail = s_mon_head;
+    M5Cardputer.Speaker.stop(kMonSpkChannel);
 }

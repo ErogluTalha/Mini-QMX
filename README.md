@@ -20,7 +20,7 @@
 
 - **Tek USB-C Kablo (ESP32-S3 USB-OTG Host):**
   - **USB CDC-ACM (CAT):** Frekans (`FA`), Mod (`MD6`/`MD3`), CW Hız (`KS`), CW Gönderim (`KY`), Saat/GPS (`TM`), doğrudan saf FSK FT8 ton üretimi (`TX` + `TA` + Blackman-Harris `TA0`/`RX`).
-  - **USB UAC 1.0 (48 kHz 24-bit Ses Girişi):** QMX+ ses akışını canlı olarak alır, 12 kHz (Waterfall + CW) ve 6 kHz (`ft8_lib`) hatlarına anti-aliasing filtre ile böler.
+  - **USB UAC 1.0 (48 kHz 24-bit Ses Girişi):** QMX+ ses akışını canlı olarak alır, 12 kHz (Waterfall + CW + **opsiyonel ES8311 Hoparlör/3.5mm RX Ses Monitörü**) ve 6 kHz (`ft8_lib`) hatlarına anti-aliasing filtre ile böler.
 - **Canlı Renkli Waterfall & Spektrum (240×48):**
   - **FT8 Modu:** 200–3000 Hz arası 1024-noktalı FFT waterfall, kırmızı TX ton imleci ve yeşil seçili istasyon işareti.
   - **CW Modu:** Seçili CW pitch etrafında ±700 Hz yakınlaştırılmış waterfall ve sarı/yeşil filtre bandı göstergesi.
@@ -93,6 +93,8 @@ release/QMX_FT8_CW_CardputerAdv.bin
 | `F` | **Boş Frekans Bulucu** — en sakin TX frekansına atla |
 | `A` | **Auto-DT** — çözümlenen medyan DT ile saati otomatik hizala |
 | `L` | SD kart **ADIF QSO Log Görüntüleyici** |
+| `V` | **RX Ses Monitörü** (`Menü → RX Audio`) Hoparlör / 3.5mm Aç/Kapat |
+| `U` | Canlı **USB Host Diagnostics** tanı ekranı |
 | `,` / `/` | TX ses tonunu `-25 Hz` / `+25 Hz` kaydır |
 | `B` | Band seçici (160m – 6m) |
 | `G` / `S` / `[` `]` | QMX+ GPS Saat / Slot Hizala / ±0.1 sn İnce Ayar |
@@ -111,6 +113,7 @@ release/QMX_FT8_CW_CardputerAdv.bin
 | Harf / Rakam + `Enter` | QMX+ bağlıysa `KY;` ile gönder, **bağlı değilse hoparlör/3.5mm'den Mors pratik sesi çal** |
 | `Fn + 1..4` | Hazır CW Makroları (`CQ`, `RST 599`, `TU 73`, `DE CALL`) — CAT yokken pratik ses olarak çalar |
 | `Fn + L` / `Fn + V` | **CW QSO Logla** (`→ /qmx_log.adi`) / **Log Görüntüle** |
+| `Fn + A` | **RX Ses Monitörü** (Hoparlör / 3.5mm) Aç/Kapat |
 | `Fn + ;` / `Fn + .` | CW hızını (WPM) `+2` / `-2` değiştir (`KS;`) |
 | `Fn + ,` / `Fn + /` | CW decode pitch frekansını `-25 Hz` / `+25 Hz` kaydır |
 | `Fn + B` / `Fn + G` | Band seçici / QMX+ saat senkronizasyonu |

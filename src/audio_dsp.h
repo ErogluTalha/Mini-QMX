@@ -24,3 +24,6 @@ void audio_dsp_get_spectrum(uint8_t out_spec[SCREEN_W]);
 // Scan the rolling 15-second peak-hold spectrum to find the quietest 50 Hz-wide TX slot (Hz).
 // Returns optimal audio frequency in [min_hz .. max_hz] (rounded to nearest 25 Hz).
 uint16_t audio_dsp_find_clear_tx_hz(uint16_t min_hz = 350, uint16_t max_hz = 2650);
+
+// Immediately silence/flush RX audio monitor output (called when toggled OFF)
+void audio_dsp_stop_rx_monitor();

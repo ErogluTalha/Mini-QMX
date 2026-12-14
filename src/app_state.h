@@ -76,6 +76,7 @@ struct StationConfig {
     uint16_t wspr_tx_hz;      // WSPR TX audio offset (1400..1600 Hz, default 1500)
     bool     ft8_auto_seq;    // Auto advance QSO stages
     bool     ft8_tx_even;     // true=Even, false=Odd
+    bool     rx_audio_mon;    // Route QMX+ USB RX audio to Cardputer-Adv speaker / 3.5mm jack
 };
 
 struct AppState {

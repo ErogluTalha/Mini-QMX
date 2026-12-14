@@ -5,6 +5,15 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.2] - 2026-12-15
+### Eklendi
+- **Canlı RX Ses Monitörü — Hoparlör / 3.5mm Kulaklık ([src/audio_dsp.cpp](src/audio_dsp.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - QMX+ USB'den gelen 48 kHz ses akışı desime edilip (`12 kHz`) kesintisiz üçlü-tampon (`M5Cardputer.Speaker.playRaw`) ile Cardputer-Adv dahili **ES8311 hoparlörüne** veya **3.5mm kulaklık çıkışına** düşük gecikmeyle (~25 ms) yönlendirilir.
+  - **`Menü → RX Audio : ON / OFF`** seçeneği ve anlık kısayol (**FT8/FT4/WSPR'da `V`**, **CW'de `Fn + A`**) ile açılıp kapatılabilir; ayar NVS'ye kalıcı kaydedilir.
+  - Ses şiddeti **`Menü → Spk Vol`** (`%0–%100`) üzerinden ayarlanır; TX anında veya çevrimdışı CW pratik çalarken RX monitör sesi otomatik kesilir.
+
+---
+
 ## [v1.2.1] - 2026-12-14
 ### Düzeltildi (QMX+ USB-C Doğrudan Bağlantı Fix!)
 - **QMX+ Composite USB-C Enumeration Çözüldü ([platformio.ini](platformio.ini), [sdkconfig.defaults](sdkconfig.defaults)):**

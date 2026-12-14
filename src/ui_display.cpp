@@ -164,10 +164,10 @@ static void draw_top_bar() {
         s_bar_spr.drawString(usb_lbl, 80, 3);
     }
 
-    // Cardputer-Adv Battery % (x=118..148)
+    // Cardputer-Adv Battery % + RX Audio indicator (x=118..162)
     if (batt >= 0) {
-        char bbuf[8];
-        snprintf(bbuf, sizeof(bbuf), "%3d%%", (int)batt);
+        char bbuf[10];
+        snprintf(bbuf, sizeof(bbuf), "%3d%%%c", (int)batt, g_app.cfg.rx_audio_mon ? '*' : ' ');
         uint16_t bcol = (batt > 50) ? COL_GREEN : ((batt > 20) ? COL_YELLOW : COL_RED);
         s_bar_spr.setTextColor(bcol, COL_TOPBAR);
         s_bar_spr.drawString(bbuf, 118, 3);
@@ -589,7 +589,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
 
         const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
-        char items[18][34];
+        char items[19][34];
         snprintf(items[0],  34, "Callsign : %s", g_app.cfg.callsign);
         snprintf(items[1],  34, "Grid     : %s", g_app.cfg.grid);
         snprintf(items[2],  34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
@@ -604,18 +604,19 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         } else {
             snprintf(items[7], 34, "SWR Guard: OFF");
         }
-        snprintf(items[8],  34, "Spk Vol  : %u%% (CW Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
-        snprintf(items[9],  34, "Sync QMX+ GPS Time (TM;)");
-        snprintf(items[10], 34, "Auto-DT Clock Sync");
-        snprintf(items[11], 34, "Set UTC Time Manually");
-        snprintf(items[12], 34, "Log CW QSO (-> SD ADIF)");
-        snprintf(items[13], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
-        snprintf(items[14], 34, "CW Macros (1-4)");
-        snprintf(items[15], 34, "USB Host Diagnostics");
-        snprintf(items[16], 34, "Keybindings Help");
-        snprintf(items[17], 34, "Close Menu");
+        snprintf(items[8],  34, "RX Audio : %s (Spk/3.5mm)", g_app.cfg.rx_audio_mon ? "ON" : "OFF");
+        snprintf(items[9],  34, "Spk Vol  : %u%% (RX/Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
+        snprintf(items[10], 34, "Sync QMX+ GPS Time (TM;)");
+        snprintf(items[11], 34, "Auto-DT Clock Sync");
+        snprintf(items[12], 34, "Set UTC Time Manually");
+        snprintf(items[13], 34, "Log CW QSO (-> SD ADIF)");
+        snprintf(items[14], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
+        snprintf(items[15], 34, "CW Macros (1-4)");
+        snprintf(items[16], 34, "USB Host Diagnostics");
+        snprintf(items[17], 34, "Keybindings Help");
+        snprintf(items[18], 34, "Close Menu");
 
-        const int total = 18;
+        const int total = 19;
         int cur = g_app.menu_cursor;
         if (cur < 0) cur = 0;
         if (cur >= total) cur = total - 1;
@@ -806,9 +807,9 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("TAB:FT8/FT4/CW/WSPR `:Menu/Stop", ox + 6, oy + 18);
         d.drawString("FTx: T=CQ ENT=Rep E=Ev/Od Q=Mod", ox + 6, oy + 30);
-        d.drawString("FTx: F=ClearTX A=AutoDT L=Log", ox + 6, oy + 42);
+        d.drawString("FTx: F=ClearTX A=AutoDT V=Audio", ox + 6, oy + 42);
         d.drawString("TIME: G=GPS S=Snap [/]=+-0.1s", ox + 6, oy + 54);
-        d.drawString("CW : Type+ENT Fn+1..4 Fn+L=Log", ox + 6, oy + 66);
+        d.drawString("CW : Type+ENT Fn+1..4 Fn+A=Aud", ox + 6, oy + 66);
         d.drawString("CW : Fn+;/ .=WPM  Fn+,/.=Pitch", ox + 6, oy + 78);
         d.drawString("WSPR: T=Arm P=dBm F=Clear B=Bnd", ox + 6, oy + 89);
     }

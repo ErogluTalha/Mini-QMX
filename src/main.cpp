@@ -163,6 +163,15 @@ static void commit_edit_overlay() {
     g_app.ui_dirty = true;
 }
 
+static void toggle_rx_audio() {
+    g_app.cfg.rx_audio_mon = !g_app.cfg.rx_audio_mon;
+    if (!g_app.cfg.rx_audio_mon) {
+        audio_dsp_stop_rx_monitor();
+    }
+    storage_save_config(&g_app.cfg);
+    app_set_toast(g_app.cfg.rx_audio_mon ? "RX Audio: ON (Spk/3.5mm)" : "RX Audio: OFF (Muted)", 1800);
+}
+
 static void handle_menu_select() {
     switch (g_app.menu_cursor) {
         case 0: open_edit_overlay(UiOverlay::EDIT_CALLSIGN, g_app.cfg.callsign); break;
@@ -200,7 +209,10 @@ static void handle_menu_select() {
             app_set_toast(st, 1800);
             break;
         }
-        case 8: {
+        case 8:
+            toggle_rx_audio();
+            break;
+        case 9: {
             if (g_app.cfg.spk_volume < 32)       g_app.cfg.spk_volume = 64;
             else if (g_app.cfg.spk_volume < 96)  g_app.cfg.spk_volume = 128;
             else if (g_app.cfg.spk_volume < 160) g_app.cfg.spk_volume = 192;
@@ -214,15 +226,15 @@ static void handle_menu_select() {
             app_set_toast(vt, 1500);
             break;
         }
-        case 9:
+        case 10:
             g_app.overlay = UiOverlay::NONE;
             qmx_cat_sync_time_from_qmx();
             break;
-        case 10:
+        case 11:
             g_app.overlay = UiOverlay::NONE;
             ft8_engine_apply_auto_dt();
             break;
-        case 11: {
+        case 12: {
             int hh, mm, ss, ms;
             time_sync_get_hms(&hh, &mm, &ss, &ms);
             char tbuf[8];
@@ -230,23 +242,23 @@ static void handle_menu_select() {
             open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
             break;
         }
-        case 12:
+        case 13:
             open_cw_log_overlay();
             break;
-        case 13:
+        case 14:
             open_view_log_overlay();
             break;
-        case 14:
+        case 15:
             g_app.overlay     = UiOverlay::CW_MACROS;
             g_app.menu_cursor = 0;
             break;
-        case 15:
+        case 16:
             g_app.overlay = UiOverlay::USB_DIAG;
             break;
-        case 16:
+        case 17:
             g_app.overlay = UiOverlay::HELP;
             break;
-        case 17:
+        case 18:
         default:
             g_app.overlay = UiOverlay::NONE;
             break;
@@ -480,6 +492,9 @@ static void handle_keyboard() {
             case 'l':
                 open_view_log_overlay();
                 break;
+            case 'v':
+                toggle_rx_audio();
+                break;
             case 'g':
                 qmx_cat_sync_time_from_qmx();
                 break;
@@ -587,6 +602,9 @@ static void handle_keyboard() {
             case 'u':
                 g_app.overlay = UiOverlay::USB_DIAG;
                 break;
+            case 'v':
+                toggle_rx_audio();
+                break;
             case 'l':
                 open_view_log_overlay();
                 break;
@@ -650,6 +668,8 @@ static void handle_keyboard() {
             g_app.overlay = UiOverlay::HELP;
         } else if (c == 'u') {
             g_app.overlay = UiOverlay::USB_DIAG;
+        } else if (c == 'a') {
+            toggle_rx_audio();
         }
         g_app.ui_dirty = true;
         return;
