@@ -73,6 +73,7 @@ static float             s_peak_hold = 0.0f;
 static uint32_t          s_peak_cnt  = 0;
 
 // Lock-free 12 kHz RX Audio Monitor -> Cardputer-Adv ES8311 Speaker / 3.5mm Jack
+// Includes smooth Digital AGC (up to +54 dB) because QMX+ 24-bit USB audio sits around -65..-20 dBFS!
 constexpr size_t         kMonRingSize   = 1024; // 85 ms @ 12 kHz (2 KB)
 constexpr size_t         kMonChunkLen   = 240;  // 20 ms chunks
 constexpr int            kMonNumBufs    = 3;    // Triple buffer required by M5Unified playRaw
@@ -82,6 +83,7 @@ static volatile uint32_t s_mon_head     = 0;
 static volatile uint32_t s_mon_tail     = 0;
 static int16_t           s_mon_bufs[kMonNumBufs][kMonChunkLen];
 static int               s_mon_buf_idx  = 0;
+static float             s_mon_agc_env  = 0.002f; // Running peak envelope for smooth AGC
 
 static void rx_audio_mon_task(void* arg) {
     bool was_playing = false;
@@ -121,11 +123,10 @@ static void rx_audio_mon_task(void* arg) {
             }
             s_mon_tail = tail;
 
-            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
             M5Cardputer.Speaker.playRaw(dst, kMonChunkLen, DSP_SAMPLE_RATE, false, 1, kMonSpkChannel, false);
             was_playing = true;
         } else {
-            vTaskDelay(pdMS_TO_TICKS(5));
+            vTaskDelay(pdMS_TO_TICKS(4));
         }
     }
 }
@@ -252,14 +253,29 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
 
         if (n12 < 128) s_buf12k[n12++] = y48;
 
-        // Push 12 kHz sample to RX Audio Monitor ring (soft-boosted for crisp ES8311 listening)
+        // Push 12 kHz sample to RX Audio Monitor ring with smooth Digital AGC (+54 dB max)
         if (g_app.cfg.rx_audio_mon && !g_app.radio_tx && !g_app.cw_practice_active) {
+            float ay = fabsf(y48);
+            // Fast attack (~2 ms), slow release (~250 ms) @ 12 kHz
+            if (ay > s_mon_agc_env) {
+                s_mon_agc_env += 0.04f * (ay - s_mon_agc_env);
+            } else {
+                s_mon_agc_env += 0.0004f * (ay - s_mon_agc_env);
+            }
+            if (s_mon_agc_env < 0.0005f) s_mon_agc_env = 0.0005f;
+
+            // Target ~0.45 RMS/peak; clamp max gain to 500x (+54 dB) so quiet QMX+ 24-bit noise is audible
+            float gain = 0.45f / s_mon_agc_env;
+            if (gain > 500.0f) gain = 500.0f;
+            if (gain < 1.0f)   gain = 1.0f;
+
+            float out = y48 * gain;
+            // Smooth soft limiter (prevents harsh clipping on strong clicks/QRN)
+            out = out / (1.0f + 0.5f * fabsf(out));
+
             uint32_t next = (s_mon_head + 1) % kMonRingSize;
             if (next != s_mon_tail) {
-                float boosted = y48 * 3.0f;
-                if (boosted > 1.0f)       boosted = 1.0f;
-                else if (boosted < -1.0f) boosted = -1.0f;
-                s_mon_ring[s_mon_head] = (int16_t)(boosted * 28000.0f);
+                s_mon_ring[s_mon_head] = (int16_t)(out * 30000.0f);
                 s_mon_head = next;
             }
         }

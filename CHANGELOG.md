@@ -5,6 +5,16 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.3] - 2026-12-15
+### İyileştirildi
+- **RX Ses Monitörü Dijital AGC (+54 dB) & Yumuşak Sınırlayıcı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - QMX+ 24-bit USB ses çıkışı antensiz/düşük sinyalde `-60 ile -75 dBFS` civarında geldiği için sabit `3×` kazanç hoparlörde duyulmuyordu.
+  - Hızlı atak / yavaş bırakmalı **Dijital AGC** (`+54 dB` maks. kazanç) ve yumuşak klip sınırlayıcı eklenerek hem antensiz alıcı hışırtısı hem güçlü FT8/CW sinyalleri net ve temiz duyulacak seviyeye getirildi.
+  - Her 20 ms ses paketinde gereksiz I2C `setVolume()` çağrısı kaldırıldı (daha temiz ses akışı).
+- **USB Diag Ses Seviyesi ([src/ui_display.cpp](src/ui_display.cpp)):** `U` ekranında canlı gelen QMX+ USB ses tepe seviyesi (`Pk:-xxdB`) gösterimi eklendi.
+
+---
+
 ## [v1.2.2] - 2026-12-15
 ### Eklendi
 - **Canlı RX Ses Monitörü — Hoparlör / 3.5mm Kulaklık ([src/audio_dsp.cpp](src/audio_dsp.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**

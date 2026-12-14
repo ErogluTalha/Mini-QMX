@@ -6,7 +6,7 @@
 // M5Stack Cardputer-Adv Hardware Configuration
 // ============================================================================
 #define APP_NAME            "QMX+ FT8/CW"
-#define APP_VERSION         "1.2.2"
+#define APP_VERSION         "1.2.3"
 
 // Display (ST7789V2 1.14" IPS)
 #define SCREEN_W            240

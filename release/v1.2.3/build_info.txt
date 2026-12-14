@@ -1,0 +1,7 @@
+App      : QMX+ FT8/CW for M5Stack Cardputer-Adv
+Version  : v1.2.3
+Built    : 2026-12-15 00:28:15
+Binary   : QMX_FT8_CW_CardputerAdv_v1.2.3.bin
+Snapshot : src_v1.2.3.zip
+Size     : 764336 bytes (746.4 KB)
+SHA256   : 21fd314ff1f1b508a27ba0eec3bd9a21db4722839f577cea553e2ba5150937ed
