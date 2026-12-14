@@ -1,6 +1,8 @@
 # QMX+ FT8 / CW Transceiver App for M5Stack Cardputer-Adv
 
-**M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden, canlı renkli **waterfall**, **FT8 decode/TX (Oto-QSO)** ve **CW decode/TX** özellikli, **M5Launcher uyumlu** standalone uygulama.
+> **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.md](CHANGELOG.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX/releases) sayfasından ulaşabilirsiniz.
+
+**M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden, canlı renkli **waterfall**, **FT8/FT4 decode/TX (Oto-QSO)**, **WSPR-2 beacon** ve **CW decode/TX/pratik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
 ---
 

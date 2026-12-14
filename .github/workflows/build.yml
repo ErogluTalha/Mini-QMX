@@ -46,11 +46,25 @@ jobs:
             release/v*/QMX_FT8_CW_CardputerAdv_v*.bin
             release/v*/build_info.txt
 
+      - name: Extract Release Notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: python
+        run: |
+          import os, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              text = f.read()
+          pattern = rf"(^## \[{re.escape(tag)}\].*?)(?=^## \[|\Z)"
+          m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
+          notes = m.group(1).strip() if m else f"Release {tag}"
+          with open("release_notes.md", "w", encoding="utf-8") as out:
+              out.write(notes + "\n")
+
       - name: Create GitHub Release (on v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release_notes.md
           files: |
             release/${{ github.ref_name }}/QMX_FT8_CW_CardputerAdv_${{ github.ref_name }}.bin
             release/${{ github.ref_name }}/build_info.txt
