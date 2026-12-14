@@ -123,6 +123,9 @@ static void rx_audio_mon_task(void* arg) {
             }
             s_mon_tail = tail;
 
+            if (!was_playing) {
+                M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+            }
             M5Cardputer.Speaker.playRaw(dst, kMonChunkLen, DSP_SAMPLE_RATE, false, 1, kMonSpkChannel, false);
             was_playing = true;
         } else {
@@ -253,7 +256,8 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
 
         if (n12 < 128) s_buf12k[n12++] = y48;
 
-        // Push 12 kHz sample to RX Audio Monitor ring with smooth Digital AGC (+54 dB max)
+        // Push 12 kHz sample to RX Audio Monitor ring with smooth Digital AGC (+72 dB max)
+        // Handles QMX+ 24-bit no-antenna floor (~-79 dBFS = 0.00011) up to strong S9+ signals!
         if (g_app.cfg.rx_audio_mon && !g_app.radio_tx && !g_app.cw_practice_active) {
             float ay = fabsf(y48);
             // Fast attack (~2 ms), slow release (~250 ms) @ 12 kHz
@@ -262,12 +266,12 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
             } else {
                 s_mon_agc_env += 0.0004f * (ay - s_mon_agc_env);
             }
-            if (s_mon_agc_env < 0.0005f) s_mon_agc_env = 0.0005f;
+            if (s_mon_agc_env < 0.00004f) s_mon_agc_env = 0.00004f; // -88 dBFS floor
 
-            // Target ~0.45 RMS/peak; clamp max gain to 500x (+54 dB) so quiet QMX+ 24-bit noise is audible
-            float gain = 0.45f / s_mon_agc_env;
-            if (gain > 500.0f) gain = 500.0f;
-            if (gain < 1.0f)   gain = 1.0f;
+            // Target ~0.55 peak; max gain 4000x (+72 dB) so even -79 dBFS hiss is clearly audible
+            float gain = 0.55f / s_mon_agc_env;
+            if (gain > 4000.0f) gain = 4000.0f;
+            if (gain < 1.0f)    gain = 1.0f;
 
             float out = y48 * gain;
             // Smooth soft limiter (prevents harsh clipping on strong clicks/QRN)

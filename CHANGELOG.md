@@ -5,6 +5,14 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4] - 2026-12-15
+### İyileştirildi
+- **RX Ses Monitörü AGC Kazancı `+72 dB`'ye Çıkarıldı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - Gerçek QMX+ ölçümünde (`Pk: -79 dBFS` antensiz gürültü tabanı) önceki `-66 dBFS` taban eşiği ve `+54 dB` sınırı sesi çok kısık bırakıyordu.
+  - AGC taban eşiği `-88 dBFS`'ye (`0.00004`), maks. kazanç `4000×` (`+72 dB`) seviyesine çekildi ve akış başlangıcında `setVolume` garantilendi; böylece antensiz `-79 dBFS` alıcı hışırtısı bile net duyulur, güçlü sinyallerde AGC otomatik kısar.
+
+---
+
 ## [v1.2.3] - 2026-12-15
 ### İyileştirildi
 - **RX Ses Monitörü Dijital AGC (+54 dB) & Yumuşak Sınırlayıcı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
