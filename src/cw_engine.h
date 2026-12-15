@@ -30,6 +30,10 @@ bool cw_engine_is_practicing();
 // Play a short test beep on the speaker at current CW pitch
 void cw_engine_beep(uint16_t duration_ms = 60);
 
+// Blocking startup intro: plays the user's callsign in Morse on the splash screen
+// with live visual keying indicator (any key or BtnA skips immediately)
+void cw_engine_play_splash_callsign(const char* callsign);
+
 // Get & send one of the 4 preset CW macros (0..3) formatted with MYCALL
 void cw_engine_format_macro(uint8_t idx, char* out_buf, size_t len);
 bool cw_engine_send_macro(uint8_t idx);

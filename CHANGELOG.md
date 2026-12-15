@@ -5,6 +5,14 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.5] - 2026-12-15
+### Eklendi (Açılışta Mors Çağrı İşareti Girişi)
+- **Açılış Ekranında Çağrı İşareti Mors Çalma ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - Uygulama açılış ekranında (`Mini-QMX-ADV`), kullanıcının kayıtlı çağrı işareti (`Menü → Callsign`) Cardputer-Adv hoparlöründen / 3.5mm çıkışından seçili CW tonunda (min. 22 WPM) Mors kodu olarak çalınır ve ekranda canlı anahtarlama LED'i + nokta/çizgi animasyonu gösterilir.
+  - Mors tamamlandığında otomatik olarak ana ekrana geçer; aceleniz varsa herhangi bir tuşa veya `BtnA`'ya basarak anında atlayabilirsiniz (`Spk Vol: 0%` ise sessiz geçer).
+
+---
+
 ## [v1.2.4.4] - 2026-12-15
 ### Değiştirildi (Proje Yeniden Adlandırma — `Mini-QMX-ADV`)
 - **Proje ve Uygulama Adı `Mini-QMX-ADV` Olarak Güncellendi:**

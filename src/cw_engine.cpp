@@ -395,6 +395,78 @@ void cw_engine_beep(uint16_t duration_ms) {
     M5Cardputer.Speaker.tone((float)g_app.cfg.cw_pitch_hz, duration_ms);
 }
 
+void cw_engine_play_splash_callsign(const char* callsign) {
+    if (!callsign || !callsign[0] || g_app.cfg.spk_volume == 0) {
+        delay(650);
+        return;
+    }
+
+    // Use a crisp, pleasant startup speed (at least 22 WPM so 6-char callsign takes ~2.2s)
+    uint8_t  wpm   = (g_app.cfg.cw_wpm > 22) ? g_app.cfg.cw_wpm : 22;
+    uint32_t dit   = 1200U / (uint32_t)wpm;
+    uint16_t pitch = g_app.cfg.cw_pitch_hz;
+
+    auto wait_or_skip = [](uint32_t ms) -> bool {
+        uint32_t t0 = millis();
+        while ((millis() - t0) < ms) {
+            M5Cardputer.update();
+            if (M5Cardputer.BtnA.wasPressed() ||
+                (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed())) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        return true;
+    };
+
+    auto draw_splash_cw = [&](size_t active_idx, const char* sym, bool key_down) {
+        M5Cardputer.Display.fillRect(0, 74, SCREEN_W, 42, COL_BG);
+        M5Cardputer.Display.setTextDatum(MC_DATUM);
+        M5Cardputer.Display.setTextSize(1);
+
+        char hdr[32];
+        snprintf(hdr, sizeof(hdr), "DE %s  %s", callsign, sym ? sym : "");
+        M5Cardputer.Display.setTextColor(key_down ? COL_YELLOW : COL_GREEN, COL_BG);
+        M5Cardputer.Display.drawString(hdr, SCREEN_W / 2, 84);
+
+        // Live CW key LED + progress dots
+        M5Cardputer.Display.fillCircle(SCREEN_W / 2, 102, 5, key_down ? COL_YELLOW : 0x2104);
+        M5Cardputer.Display.drawCircle(SCREEN_W / 2, 102, 5, COL_CYAN);
+        (void)active_idx;
+    };
+
+    // Keep rx_audio_mon_task muted while splash Morse plays on speaker ch 0
+    g_app.cw_practice_active = true;
+    M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+
+    bool ok = wait_or_skip(120);
+    for (size_t i = 0; ok && callsign[i] != '\0'; ++i) {
+        const char* code = encode_morse_char(callsign[i]);
+        if (!code) continue;
+
+        for (size_t k = 0; ok && code[k] != '\0'; ++k) {
+            uint32_t on_ms = (code[k] == '-') ? (dit * 3U) : dit;
+            draw_splash_cw(i, code, true);
+            M5Cardputer.Speaker.tone((float)pitch);
+            ok = wait_or_skip(on_ms);
+            M5Cardputer.Speaker.stop();
+            draw_splash_cw(i, code, false);
+            if (!ok) break;
+
+            if (code[k + 1] != '\0') {
+                ok = wait_or_skip(dit);
+            }
+        }
+        if (ok && callsign[i + 1] != '\0') {
+            ok = wait_or_skip(dit * 3U);
+        }
+    }
+
+    M5Cardputer.Speaker.stop();
+    g_app.cw_practice_active = false;
+    if (ok) wait_or_skip(220);
+}
+
 void cw_engine_format_macro(uint8_t idx, char* out_buf, size_t len) {
     char call[12];
     app_state_lock();

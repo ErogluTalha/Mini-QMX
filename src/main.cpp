@@ -835,10 +835,13 @@ void setup() {
     char heap_info[36];
     snprintf(heap_info, sizeof(heap_info), "Ready! Free RAM: %u KB",
              (unsigned)(ESP.getFreeHeap() / 1024));
-    M5Cardputer.Display.setTextColor(COL_YELLOW, COL_BG);
-    M5Cardputer.Display.drawString(heap_info, SCREEN_W / 2, 108);
+    M5Cardputer.Display.setTextDatum(MC_DATUM);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(COL_DIM, COL_BG);
+    M5Cardputer.Display.drawString(heap_info, SCREEN_W / 2, 122);
 
-    delay(650);
+    // Play the user's callsign in Morse code on the splash screen before entering the app
+    cw_engine_play_splash_callsign(g_app.cfg.callsign);
     M5Cardputer.Display.fillScreen(COL_BG);
 
     if (!ft8_ok) {
