@@ -150,14 +150,16 @@ uint8_t time_sync_slot_parity() {
 uint32_t time_sync_slot_index_for(float slot_sec) {
     int64_t slot_us = slot_us_from_sec(slot_sec);
     int64_t t = esp_timer_get_time() + s_offset_us;
-    if (t < 0) t = 0;
+    // Shift negative values up by whole days so slot index ALWAYS advances cleanly
+    if (t < 0) {
+        int64_t days = ((-t) / kDayUs) + 1;
+        t += days * kDayUs;
+    }
     return (uint32_t)(t / slot_us);
 }
 
 uint32_t time_sync_slot_index() {
-    int64_t t = esp_timer_get_time() + s_offset_us;
-    if (t < 0) t = 0;
-    return (uint32_t)(t / kSlot15Us);
+    return time_sync_slot_index_for(15.0f);
 }
 
 float time_sync_wspr_elapsed_sec() {
@@ -167,7 +169,10 @@ float time_sync_wspr_elapsed_sec() {
 
 uint32_t time_sync_wspr_slot_index() {
     int64_t t = esp_timer_get_time() + s_offset_us;
-    if (t < 0) t = 0;
+    if (t < 0) {
+        int64_t days = ((-t) / kDayUs) + 1;
+        t += days * kDayUs;
+    }
     return (uint32_t)(t / kSlot120Us);
 }
 

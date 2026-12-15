@@ -84,10 +84,6 @@ static ftx_callsign_hash_interface_t s_hash_if = {
 };
 
 static bool init_monitor_for_proto(ftx_protocol_t proto) {
-    if (s_mon_ready) {
-        monitor_free(&s_mon);
-        s_mon_ready = false;
-    }
     monitor_config_t cfg = {
         .f_min       = FT8_F_MIN_HZ,
         .f_max       = FT8_F_MAX_HZ,
@@ -96,10 +92,34 @@ static bool init_monitor_for_proto(ftx_protocol_t proto) {
         .freq_osr    = FT8_FREQ_OSR,
         .protocol    = proto
     };
-    monitor_init(&s_mon, &cfg);
-    s_mon_proto = proto;
-    s_mon_ready = (s_mon.wf.mag != nullptr && s_mon.fft_cfg != nullptr);
+
+    // Reuse permanently pre-allocated FT8-sized pool in-place (ZERO malloc/free -> zero heap fragmentation!)
+    if (s_mon_ready && monitor_reconfigure(&s_mon, &cfg)) {
+        s_mon_proto = proto;
+        s_frame_pos = 0;
+        return true;
+    }
+
+    // First-time boot allocation: ALWAYS allocate using FT8 (largest buffer ~78KB) so FT8 <-> FT4
+    // can switch in-place forever without ever failing malloc() due to heap fragmentation!
+    if (s_mon_ready) {
+        monitor_free(&s_mon);
+        s_mon_ready = false;
+    }
+    monitor_config_t ft8_cfg = cfg;
+    ft8_cfg.protocol = FTX_PROTOCOL_FT8;
+    monitor_init(&s_mon, &ft8_cfg);
+    s_mon_ready = (s_mon.wf.mag != nullptr && s_mon.fft_cfg != nullptr &&
+                   s_mon.window != nullptr && s_mon.last_frame != nullptr &&
+                   s_mon.timedata != nullptr && s_mon.freqdata != nullptr);
+    s_mon_proto = FTX_PROTOCOL_FT8;
     s_frame_pos = 0;
+
+    if (s_mon_ready && proto != FTX_PROTOCOL_FT8) {
+        if (monitor_reconfigure(&s_mon, &cfg)) {
+            s_mon_proto = proto;
+        }
+    }
     return s_mon_ready;
 }
 
@@ -721,6 +741,10 @@ static void ftx_task(void* arg) {
     bool     decoded_this = false;
     bool     tx_done_this = false;
 
+    // If a TX slot just ended cleanly, ensure s_frame_pos/monitor are fresh for the upcoming RX slot
+    // Also detect any backward/forward clock jump (e.g. GPS TM; or Auto-DT) inside the same slot
+    float prev_elapsed = -1.0f;
+
     while (true) {
         // Handle safe protocol switch (FT8 <-> FT4) on this task's thread
         if (s_reconfig_req) {
@@ -734,6 +758,7 @@ static void ftx_task(void* arg) {
             s_ring_tail  = s_ring_head;
             s_frame_pos  = 0;
             last_slot    = 0xFFFFFFFFU;
+            prev_elapsed = -1.0f;
             decoded_this = false;
             tx_done_this = false;
         }
@@ -756,7 +781,7 @@ static void ftx_task(void* arg) {
         uint8_t  slot_parity = time_sync_slot_parity_for(slot_sec);
         float    elapsed     = time_sync_slot_elapsed_sec_for(slot_sec);
 
-        if (cur_slot != last_slot) {
+        if (cur_slot != last_slot || (prev_elapsed >= 0.0f && elapsed + 1.0f < prev_elapsed)) {
             last_slot    = cur_slot;
             decoded_this = false;
             tx_done_this = false;
@@ -764,6 +789,7 @@ static void ftx_task(void* arg) {
             if (s_mon_ready) monitor_reset(&s_mon);
             g_app.ui_dirty = true;
         }
+        prev_elapsed = elapsed;
 
         uint8_t my_parity = g_app.cfg.ft8_tx_even ? 0 : 1;
         float   tx_win_s  = is_ft4 ? 1.2f : 2.0f;

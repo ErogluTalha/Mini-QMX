@@ -5,6 +5,7 @@
 #include <ft8/debug.h>
 
 #include <stdlib.h>
+#include <string.h>
 
 static float hann_i(int i, int N)
 {
@@ -64,13 +65,12 @@ void monitor_init(monitor_t* me, const monitor_config_t* cfg)
     // const int len_window = 1.8f * me->block_size; // hand-picked and optimized
 
     me->window = (float*)malloc(me->nfft * sizeof(me->window[0]));
-    for (int i = 0; i < me->nfft; ++i)
+    if (me->window)
     {
-        // window[i] = 1;
-        me->window[i] = me->fft_norm * hann_i(i, me->nfft);
-        // me->window[i] = blackman_i(i, me->nfft);
-        // me->window[i] = hamming_i(i, me->nfft);
-        // me->window[i] = (i < len_window) ? hann_i(i, len_window) : 0;
+        for (int i = 0; i < me->nfft; ++i)
+        {
+            me->window[i] = me->fft_norm * hann_i(i, me->nfft);
+        }
     }
     me->last_frame = (float*)calloc(me->nfft, sizeof(me->last_frame[0]));
 
@@ -80,9 +80,11 @@ void monitor_init(monitor_t* me, const monitor_config_t* cfg)
     size_t fft_work_size = 0;
     kiss_fftr_alloc(me->nfft, 0, 0, &fft_work_size);
     me->fft_work = malloc(fft_work_size);
-    me->fft_cfg = kiss_fftr_alloc(me->nfft, 0, me->fft_work, &fft_work_size);
+    me->fft_cfg = me->fft_work ? kiss_fftr_alloc(me->nfft, 0, me->fft_work, &fft_work_size) : NULL;
     me->timedata = (kiss_fft_scalar*)malloc(me->nfft * sizeof(kiss_fft_scalar));
     me->freqdata = (kiss_fft_cpx*)malloc((me->nfft / 2 + 1) * sizeof(kiss_fft_cpx));
+    me->fft_work_cap = fft_work_size;
+    me->nfft_cap = me->nfft;
 
     LOG(LOG_INFO, "N_FFT = %d\n", me->nfft);
     LOG(LOG_DEBUG, "FFT work area = %zu\n", fft_work_size);
@@ -107,11 +109,68 @@ void monitor_init(monitor_t* me, const monitor_config_t* cfg)
     const int num_bins = me->max_bin - me->min_bin;
 
     waterfall_init(&me->wf, max_blocks, num_bins, cfg->time_osr, cfg->freq_osr);
+    me->mag_cap = me->wf.mag ? ((size_t)max_blocks * cfg->time_osr * cfg->freq_osr * num_bins * sizeof(me->wf.mag[0])) : 0;
     me->wf.protocol = cfg->protocol;
 
     me->symbol_period = symbol_period;
 
     me->max_mag = -120.0f;
+}
+
+bool monitor_reconfigure(monitor_t* me, const monitor_config_t* cfg)
+{
+    if (!me || !cfg || !me->wf.mag || !me->window || !me->last_frame ||
+        !me->fft_work || !me->timedata || !me->freqdata)
+    {
+        return false;
+    }
+
+    float slot_time = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
+    float symbol_period = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
+    int block_size = (int)(cfg->sample_rate * symbol_period);
+    int nfft = block_size * cfg->freq_osr;
+
+    size_t fft_work_size = 0;
+    kiss_fftr_alloc(nfft, 0, 0, &fft_work_size);
+
+    int max_blocks = (int)(slot_time / symbol_period);
+    int min_bin = (int)(cfg->f_min * symbol_period);
+    int max_bin = (int)(cfg->f_max * symbol_period) + 1;
+    int num_bins = max_bin - min_bin;
+    size_t mag_size = (size_t)max_blocks * cfg->time_osr * cfg->freq_osr * num_bins * sizeof(me->wf.mag[0]);
+
+    if (nfft > me->nfft_cap || fft_work_size > me->fft_work_cap || mag_size > me->mag_cap)
+    {
+        return false;
+    }
+
+    me->symbol_period = symbol_period;
+    me->block_size    = block_size;
+    me->subblock_size = block_size / cfg->time_osr;
+    me->nfft          = nfft;
+    me->fft_norm      = 2.0f / me->nfft;
+    me->min_bin       = min_bin;
+    me->max_bin       = max_bin;
+
+    for (int i = 0; i < me->nfft; ++i)
+    {
+        me->window[i] = me->fft_norm * hann_i(i, me->nfft);
+    }
+    memset(me->last_frame, 0, (size_t)me->nfft * sizeof(me->last_frame[0]));
+
+    size_t cap = me->fft_work_cap;
+    me->fft_cfg = kiss_fftr_alloc(me->nfft, 0, me->fft_work, &cap);
+    if (!me->fft_cfg) return false;
+
+    me->wf.max_blocks   = max_blocks;
+    me->wf.num_blocks   = 0;
+    me->wf.num_bins     = num_bins;
+    me->wf.time_osr     = cfg->time_osr;
+    me->wf.freq_osr     = cfg->freq_osr;
+    me->wf.block_stride = (cfg->time_osr * cfg->freq_osr * num_bins);
+    me->wf.protocol     = cfg->protocol;
+    me->max_mag         = -120.0f;
+    return true;
 }
 
 void monitor_free(monitor_t* me)

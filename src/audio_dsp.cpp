@@ -216,12 +216,16 @@ static void compute_waterfall_frame() {
         s_wf_floor_db = 0.92f * s_wf_floor_db + 0.08f * cur_floor;
     }
 
-    // User wf_gain (0..60, default 25) shifts brightness by +/-15 dB relative to auto noise floor
-    float user_offset_db = (gain_db - 25.0f) * 0.6f;
+    // User wf_gain (0..60, default 25) shifts brightness by +/-15 dB relative to auto noise floor.
+    // wf_contrast: 0=Normal (wide range), 1=Sharp (cuts weak noise to black, crisp FT8/CW traces), 2=Ultra (max SNR pop)
+    const uint8_t contr = g_app.cfg.wf_contrast;
+    const float deadzone_db = (contr == 2) ? 5.0f  : ((contr == 1) ? 2.5f : -2.5f);
+    const float slope       = (contr == 2) ? 10.5f : ((contr == 1) ? 7.5f : 5.4f);
+    const float user_offset_db = (gain_db - 25.0f) * 0.6f;
+
     for (int x = 0; x < SCREEN_W; ++x) {
-        float rel_db = (db_bins[x] - s_wf_floor_db) + user_offset_db;
-        // Noise floor (0 dB rel) -> v=14 (dark blue), +12 dB -> cyan, +25 dB -> yellow, +40 dB -> red/white
-        float v = 14.0f + rel_db * 5.6f;
+        float rel_db = (db_bins[x] - s_wf_floor_db) + user_offset_db - deadzone_db;
+        float v = rel_db * slope;
         if (v < 0.0f) v = 0.0f;
         if (v > 255.0f) v = 255.0f;
         row[x] = (uint8_t)v;

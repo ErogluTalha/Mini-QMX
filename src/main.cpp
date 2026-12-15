@@ -192,6 +192,20 @@ static void toggle_rx_audio() {
     app_set_toast(g_app.cfg.rx_audio_mon ? "RX Audio: ON (Spk/3.5mm)" : "RX Audio: OFF (Muted)", 1800);
 }
 
+static void cycle_wf_palette() {
+    g_app.cfg.wf_palette = (uint8_t)((g_app.cfg.wf_palette + 1U) % 4U);
+    storage_save_config(&g_app.cfg);
+    static const char* kNames[4] = { "WF: Classic (WSJT-X)", "WF: Mono (B&W)", "WF: Green (Phosphor)", "WF: Rainbow" };
+    app_set_toast(kNames[g_app.cfg.wf_palette], 1800);
+}
+
+static void cycle_wf_contrast() {
+    g_app.cfg.wf_contrast = (uint8_t)((g_app.cfg.wf_contrast + 1U) % 3U);
+    storage_save_config(&g_app.cfg);
+    static const char* kNames[3] = { "WF Contrast: Normal", "WF Contrast: Sharp", "WF Contrast: Ultra" };
+    app_set_toast(kNames[g_app.cfg.wf_contrast], 1800);
+}
+
 static void handle_menu_select() {
     switch (g_app.menu_cursor) {
         case 0: open_edit_overlay(UiOverlay::EDIT_CALLSIGN, g_app.cfg.callsign); break;
@@ -217,7 +231,13 @@ static void handle_menu_select() {
             storage_save_config(&g_app.cfg);
             app_set_toast(g_app.cfg.ft8_auto_seq ? "Auto-QSO: ON" : "Auto-QSO: OFF", 1600);
             break;
-        case 7: {
+        case 7:
+            cycle_wf_palette();
+            break;
+        case 8:
+            cycle_wf_contrast();
+            break;
+        case 9: {
             // Cycle SWR Guard: 2.00 -> 2.50 -> 3.00 -> OFF -> 2.00
             uint16_t cur = g_app.cfg.swr_limit_x100;
             uint16_t nxt = (cur == 200) ? 250 : (cur == 250) ? 300 : (cur == 300) ? 0 : 200;
@@ -229,10 +249,10 @@ static void handle_menu_select() {
             app_set_toast(st, 1800);
             break;
         }
-        case 8:
+        case 10:
             toggle_rx_audio();
             break;
-        case 9: {
+        case 11: {
             if (g_app.cfg.spk_volume < 32)       g_app.cfg.spk_volume = 64;
             else if (g_app.cfg.spk_volume < 96)  g_app.cfg.spk_volume = 128;
             else if (g_app.cfg.spk_volume < 160) g_app.cfg.spk_volume = 192;
@@ -246,15 +266,15 @@ static void handle_menu_select() {
             app_set_toast(vt, 1500);
             break;
         }
-        case 10:
+        case 12:
             g_app.overlay = UiOverlay::NONE;
             qmx_cat_sync_time_from_qmx();
             break;
-        case 11:
+        case 13:
             g_app.overlay = UiOverlay::NONE;
             ft8_engine_apply_auto_dt();
             break;
-        case 12: {
+        case 14: {
             int hh, mm, ss, ms;
             time_sync_get_hms(&hh, &mm, &ss, &ms);
             char tbuf[8];
@@ -262,7 +282,7 @@ static void handle_menu_select() {
             open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
             break;
         }
-        case 13: {
+        case 15: {
             char dbuf[10] = {};
             if (!time_sync_format_date(dbuf, sizeof(dbuf))) {
                 strncpy(dbuf, g_app.cfg.qso_date, sizeof(dbuf) - 1);
@@ -270,23 +290,23 @@ static void handle_menu_select() {
             open_edit_overlay(UiOverlay::EDIT_DATE, dbuf);
             break;
         }
-        case 14:
+        case 16:
             open_cw_log_overlay();
             break;
-        case 15:
+        case 17:
             open_view_log_overlay();
             break;
-        case 16:
+        case 18:
             g_app.overlay     = UiOverlay::CW_MACROS;
             g_app.menu_cursor = 0;
             break;
-        case 17:
+        case 19:
             g_app.overlay = UiOverlay::USB_DIAG;
             break;
-        case 18:
+        case 20:
             g_app.overlay = UiOverlay::HELP;
             break;
-        case 19:
+        case 21:
         default:
             g_app.overlay = UiOverlay::NONE;
             break;
@@ -535,6 +555,9 @@ static void handle_keyboard() {
             case 'v':
                 toggle_rx_audio();
                 break;
+            case 'w':
+                cycle_wf_palette();
+                break;
             case 'g':
                 qmx_cat_sync_time_from_qmx();
                 break;
@@ -585,14 +608,22 @@ static void handle_keyboard() {
                 if (g_app.cfg.ft8_tx_hz < 2750) g_app.cfg.ft8_tx_hz += 25;
                 storage_save_config(&g_app.cfg);
                 break;
-            case '-':
+            case '-': {
                 if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
                 storage_save_config(&g_app.cfg);
+                char gt[24];
+                snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+                app_set_toast(gt, 1200);
                 break;
-            case '=':
+            }
+            case '=': {
                 if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
                 storage_save_config(&g_app.cfg);
+                char gt[24];
+                snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+                app_set_toast(gt, 1200);
                 break;
+            }
             default:
                 break;
         }
@@ -644,6 +675,9 @@ static void handle_keyboard() {
                 break;
             case 'v':
                 toggle_rx_audio();
+                break;
+            case 'w':
+                cycle_wf_palette();
                 break;
             case 'l':
                 open_view_log_overlay();
@@ -702,8 +736,18 @@ static void handle_keyboard() {
             }
         } else if (c == '-') {
             if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
+            storage_save_config(&g_app.cfg);
+            char gt[24];
+            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+            app_set_toast(gt, 1200);
         } else if (c == '=') {
             if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
+            storage_save_config(&g_app.cfg);
+            char gt[24];
+            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+            app_set_toast(gt, 1200);
+        } else if (c == 'w') {
+            cycle_wf_palette();
         } else if (c == 'h') {
             g_app.overlay = UiOverlay::HELP;
         } else if (c == 'u') {

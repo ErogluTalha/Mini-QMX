@@ -5,6 +5,18 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.3] - 2026-12-15
+### Düzeltildi & İyileştirildi (FT8/FT4 Decode Durması & Waterfall Palet/Kontrast)
+- **FT8/FT4 Decode Durması ("DECODE Çıkmıyor / Reset Gerekiyor") Hatası Kalıcı Giderildi ([lib/ft8_lib/common/monitor.c](lib/ft8_lib/common/monitor.c), [src/ft8_engine.cpp](src/ft8_engine.cpp), [src/time_sync.cpp](src/time_sync.cpp)):**
+  - **Sıfır bellek parçalanmalı kalıcı FT8/FT4 bellek havuzu (`monitor_reconfigure`):** Daha önce FT8 ↔ FT4 mod geçişlerinde ~78 KB ardışık RAM serbest bırakılıp yeniden `malloc()` edildiği için menü/SD kullanımı sonrası heap parçalanması oluştuğunda `s_mon_ready = false` kalıyor ve yeniden başlatana kadar hiçbir FT8/FT4 döngüsü çözümlenmiyordu. Artık FT8 boyutlu tek havuz açılışta bir kez ayrılır ve tüm FT8 ↔ FT4 geçişlerinde sıfır `malloc/free` ile yerinde yeniden yapılandırılır.
+  - **Saat senkronu / negatif zaman slot kilidi düzeltildi:** `time_sync_slot_index_for()` artık negatif zaman ofsetlerinde `0`'da kilitlenmez ve `ftx_task()` GPS `TM;` / `Auto-DT` saat sıçramalarında döngüyü otomatik sıfırlar.
+- **Waterfall Renk Paleti & Kontrast Ayarları ([src/ui_display.cpp](src/ui_display.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp), [src/main.cpp](src/main.cpp), [src/storage.cpp](src/storage.cpp)):**
+  - **`Menü → WF Color` (ve canlı `W` / CW'de `Fn+W` kısayolu):** 4 seçilebilir renk paleti eklendi — **`Classic`** (varsayılan, WSJT-X tarzı siyah-lacivert zemin + net sarı/turuncu/kırmızı çizgiler), **`Mono`** (yüksek kontrast siyah-beyaz), **`Green`** (fosfor yeşil), **`Rainbow`**.
+  - **`Menü → WF Contr`:** 3 keskinlik kademesi eklendi — **`Normal`**, **`Sharp`** (varsayılan — zayıf arka plan gürültüsünü siyaha keser, sinyal çizgilerini keskinleştirir) ve **`Ultra`**.
+  - **`-` / `=` Gain Bildirimi:** Waterfall kazancı değiştirildiğinde alt barda anlık `WF Gain: xx` bilgisi gösterilir ve ayar NVS'ye kalıcı kaydedilir.
+
+---
+
 ## [v1.2.4.2] - 2026-12-15
 ### Düzeltildi & Eklendi (FT8/FT4 Oto-QSO, Döngü Temizliği, TX Waterfall & ADIF Tarih)
 - **ADIF `<QSO_DATE:8>` Desteği — QMX+ GPS `GP;` & QSO Sonrası Tarih Girişi ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/time_sync.cpp](src/time_sync.cpp), [src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**

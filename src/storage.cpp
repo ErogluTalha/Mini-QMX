@@ -114,6 +114,8 @@ void storage_load_config(StationConfig* cfg) {
     cfg->cw_pitch_hz    = CW_DEFAULT_PITCH_HZ;
     cfg->cw_wpm         = CW_DEFAULT_WPM;
     cfg->wf_gain        = 25;
+    cfg->wf_palette     = 0;  // 0=Classic (WSJT-X dark/gold), 1=Mono, 2=Green, 3=Rainbow
+    cfg->wf_contrast    = 1;  // 0=Normal, 1=Sharp, 2=Ultra
     cfg->spk_volume     = 160;
     cfg->swr_limit_x100 = SWR_DEFAULT_LIMIT_X100;
     cfg->cq_modifier    = (uint8_t)CqModifier::NONE;
@@ -155,6 +157,12 @@ void storage_load_config(StationConfig* cfg) {
     cfg->wf_gain = s_prefs.getUChar("wfgain", 25);
     if (cfg->wf_gain > 60) cfg->wf_gain = 25;
 
+    cfg->wf_palette = s_prefs.getUChar("wfpal", 0);
+    if (cfg->wf_palette > 3) cfg->wf_palette = 0;
+
+    cfg->wf_contrast = s_prefs.getUChar("wfcon", 1);
+    if (cfg->wf_contrast > 2) cfg->wf_contrast = 1;
+
     cfg->spk_volume     = s_prefs.getUChar("spkvol", 160);
     cfg->swr_limit_x100 = s_prefs.getUShort("swrlim", SWR_DEFAULT_LIMIT_X100);
     cfg->cq_modifier    = s_prefs.getUChar("cqmod", 0);
@@ -182,6 +190,8 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUShort("cwpitch", cfg->cw_pitch_hz);
     s_prefs.putUChar("cwwpm", cfg->cw_wpm);
     s_prefs.putUChar("wfgain", cfg->wf_gain);
+    s_prefs.putUChar("wfpal", cfg->wf_palette);
+    s_prefs.putUChar("wfcon", cfg->wf_contrast);
     s_prefs.putUChar("spkvol", cfg->spk_volume);
     s_prefs.putUShort("swrlim", cfg->swr_limit_x100);
     s_prefs.putUChar("cqmod", cfg->cq_modifier);

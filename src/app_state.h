@@ -84,6 +84,8 @@ struct StationConfig {
     uint16_t cw_pitch_hz;     // CW filter pitch (default 700 Hz)
     uint8_t  cw_wpm;          // CW keyer WPM (default 18)
     uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
+    uint8_t  wf_palette;      // 0=Classic(WSJT-X), 1=Mono, 2=Green, 3=Rainbow
+    uint8_t  wf_contrast;     // 0=Normal, 1=Sharp (default), 2=Ultra
     uint8_t  spk_volume;      // Speaker volume for offline CW practice (0..255)
     uint16_t swr_limit_x100;  // SWR abort guard in hundredths (250=2.50:1, 0=OFF)
     uint8_t  cq_modifier;     // CqModifier (0=CQ, 1=DX, 2=POTA, 3=SOTA)

@@ -41,6 +41,11 @@ typedef struct
     kiss_fftr_cfg fft_cfg;     ///< Kiss FFT housekeeping object
     kiss_fft_scalar* timedata; ///< Heap-allocated FFT input scratch (avoids FreeRTOS stack VLA)
     kiss_fft_cpx* freqdata;    ///< Heap-allocated FFT output scratch (avoids FreeRTOS stack VLA)
+
+    // Pre-allocated capacities for zero-fragmentation FT8 <-> FT4 in-place switching
+    size_t mag_cap;
+    size_t fft_work_cap;
+    int    nfft_cap;
 #ifdef WATERFALL_USE_PHASE
     int nifft;             ///< iFFT size
     void* ifft_work;       ///< Work area required by inverse Kiss FFT
@@ -49,6 +54,7 @@ typedef struct
 } monitor_t;
 
 void monitor_init(monitor_t* me, const monitor_config_t* cfg);
+bool monitor_reconfigure(monitor_t* me, const monitor_config_t* cfg);
 void monitor_reset(monitor_t* me);
 void monitor_process(monitor_t* me, const float* frame);
 void monitor_free(monitor_t* me);

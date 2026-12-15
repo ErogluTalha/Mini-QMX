@@ -30,30 +30,96 @@ static AdifLogEntry s_log_entries[kLogViewMax];
 static int          s_log_count = 0;
 static uint32_t     s_log_total = 0;
 
-// 256-entry RGB565 Ham Radio Waterfall Colormap
+// 256-entry RGB565 Ham Radio Waterfall Colormap (supports 4 selectable palettes)
 static uint16_t s_wf_lut[256];
+static uint8_t  s_wf_lut_pal = 0xFF;
 
 static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
     return ((uint16_t)(r & 0xF8) << 8) | ((uint16_t)(g & 0xFC) << 3) | (b >> 3);
 }
 
-static void build_waterfall_lut() {
+static const char* wf_palette_name(uint8_t pal) {
+    switch (pal) {
+        case 0:  return "Classic";
+        case 1:  return "Mono";
+        case 2:  return "Green";
+        default: return "Rainbow";
+    }
+}
+
+static const char* wf_contrast_name(uint8_t c) {
+    switch (c) {
+        case 0:  return "Normal";
+        case 1:  return "Sharp";
+        default: return "Ultra";
+    }
+}
+
+static void build_waterfall_lut(uint8_t pal) {
+    s_wf_lut_pal = pal;
     for (int i = 0; i < 256; ++i) {
         uint8_t r = 0, g = 0, b = 0;
-        if (i < 48) {
-            r = 0; g = 0; b = (uint8_t)((i * 150) / 48);
-        } else if (i < 112) {
-            int t = i - 48;
-            r = 0; g = (uint8_t)((t * 210) / 64); b = (uint8_t)(150 + (t * 105) / 64);
-        } else if (i < 176) {
-            int t = i - 112;
-            r = (uint8_t)((t * 255) / 64); g = (uint8_t)(210 + (t * 45) / 64); b = (uint8_t)(255 - (t * 255) / 64);
-        } else if (i < 232) {
-            int t = i - 176;
-            r = 255; g = (uint8_t)(255 - (t * 255) / 56); b = 0;
+        if (pal == 0) {
+            // Classic (WSJT-X high-contrast): pitch-black/midnight-navy floor -> gold -> yellow -> red -> white
+            if (i < 48) {
+                r = 0; g = 0; b = (uint8_t)((i * 42) / 48);
+            } else if (i < 120) {
+                int t = i - 48;
+                r = (uint8_t)((t * 215) / 72);
+                g = (uint8_t)((t * 145) / 72);
+                b = (uint8_t)(42 - (t * 42) / 72);
+            } else if (i < 192) {
+                int t = i - 120;
+                r = (uint8_t)(215 + (t * 40) / 72);
+                g = (uint8_t)(145 + (t * 105) / 72);
+                b = 0;
+            } else if (i < 236) {
+                int t = i - 192;
+                r = 255;
+                g = (uint8_t)(250 - (t * 210) / 44);
+                b = 0;
+            } else {
+                int t = i - 236;
+                r = 255;
+                g = (uint8_t)(40 + (t * 215) / 20);
+                b = (uint8_t)((t * 255) / 20);
+            }
+        } else if (pal == 1) {
+            // Mono (High-Contrast Grayscale — razor-sharp weak FT8/FT4 traces)
+            uint8_t v = (i < 20) ? 0 : (uint8_t)(((i - 20) * 255) / 235);
+            r = v; g = v; b = v;
+        } else if (pal == 2) {
+            // Green (Phosphor Scope — ultra crisp CW & FT8 traces)
+            if (i < 24) {
+                r = 0; g = (uint8_t)((i * 18) / 24); b = 0;
+            } else if (i < 184) {
+                int t = i - 24;
+                r = 0;
+                g = (uint8_t)(18 + (t * 237) / 160);
+                b = (uint8_t)((t * 48) / 160);
+            } else {
+                int t = i - 184;
+                r = (uint8_t)((t * 240) / 72);
+                g = 255;
+                b = (uint8_t)(48 + (t * 207) / 72);
+            }
         } else {
-            int t = i - 232;
-            r = 255; g = (uint8_t)((t * 255) / 24); b = (uint8_t)((t * 255) / 24);
+            // Rainbow (Original multi-color palette)
+            if (i < 48) {
+                r = 0; g = 0; b = (uint8_t)((i * 150) / 48);
+            } else if (i < 112) {
+                int t = i - 48;
+                r = 0; g = (uint8_t)((t * 210) / 64); b = (uint8_t)(150 + (t * 105) / 64);
+            } else if (i < 176) {
+                int t = i - 112;
+                r = (uint8_t)((t * 255) / 64); g = (uint8_t)(210 + (t * 45) / 64); b = (uint8_t)(255 - (t * 255) / 64);
+            } else if (i < 232) {
+                int t = i - 176;
+                r = 255; g = (uint8_t)(255 - (t * 255) / 56); b = 0;
+            } else {
+                int t = i - 232;
+                r = 255; g = (uint8_t)((t * 255) / 24); b = (uint8_t)((t * 255) / 24);
+            }
         }
         s_wf_lut[i] = rgb565(r, g, b);
     }
@@ -263,6 +329,10 @@ static void draw_waterfall() {
         return;
     }
 
+    if (s_wf_lut_pal != g_app.cfg.wf_palette) {
+        build_waterfall_lut(g_app.cfg.wf_palette);
+    }
+
     uint8_t row[SCREEN_W];
     int rows_popped = 0;
     while (rows_popped < 3 && audio_dsp_pop_waterfall_row(row)) {
@@ -272,15 +342,22 @@ static void draw_waterfall() {
         rows_popped++;
     }
 
-    s_wf_spr.fillRect(0, 0, SCREEN_W, UI_SPEC_H, 0x0008);
+    s_wf_spr.fillRect(0, 0, SCREEN_W, UI_SPEC_H, COL_BG);
+
+    uint16_t spec_bar = (s_wf_lut_pal == 0) ? 0xB420 :
+                        (s_wf_lut_pal == 1) ? 0x8410 :
+                        (s_wf_lut_pal == 2) ? 0x0520 : 0x05BF;
+    uint16_t spec_top = (s_wf_lut_pal == 0) ? COL_YELLOW :
+                        (s_wf_lut_pal == 1) ? TFT_WHITE  :
+                        (s_wf_lut_pal == 2) ? COL_GREEN  : COL_CYAN;
 
     uint8_t spec[SCREEN_W];
     audio_dsp_get_spectrum(spec);
     for (int x = 0; x < SCREEN_W; ++x) {
         int h = (spec[x] * (UI_SPEC_H - 1)) / 255;
         if (h > 0) {
-            s_wf_spr.drawFastVLine(x, UI_SPEC_H - h, h, 0x05BF);
-            s_wf_spr.drawPixel(x, UI_SPEC_H - h, COL_CYAN);
+            s_wf_spr.drawFastVLine(x, UI_SPEC_H - h, h, spec_bar);
+            s_wf_spr.drawPixel(x, UI_SPEC_H - h, spec_top);
         }
     }
 
@@ -641,7 +718,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
         char dstr[10] = {};
         bool has_dt = time_sync_format_date(dstr, sizeof(dstr));
-        char items[20][34];
+        char items[22][34];
         snprintf(items[0],  34, "Callsign : %s", g_app.cfg.callsign);
         snprintf(items[1],  34, "Grid     : %s", g_app.cfg.grid);
         snprintf(items[2],  34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
@@ -649,29 +726,31 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         snprintf(items[4],  34, "CQ Type  : CQ %s", mod_s[0] ? mod_s : "(Std)");
         snprintf(items[5],  34, "FTx Slot : %s", g_app.cfg.ft8_tx_even ? "EVEN" : "ODD");
         snprintf(items[6],  34, "Auto QSO : %s", g_app.cfg.ft8_auto_seq ? "ON" : "OFF");
+        snprintf(items[7],  34, "WF Color : %s", wf_palette_name(g_app.cfg.wf_palette));
+        snprintf(items[8],  34, "WF Contr : %s (G:%u)", wf_contrast_name(g_app.cfg.wf_contrast), (unsigned)g_app.cfg.wf_gain);
         if (g_app.cfg.swr_limit_x100 > 0) {
-            snprintf(items[7], 34, "SWR Guard: %u.%02u:1",
+            snprintf(items[9], 34, "SWR Guard: %u.%02u:1",
                      (unsigned)(g_app.cfg.swr_limit_x100 / 100),
                      (unsigned)(g_app.cfg.swr_limit_x100 % 100));
         } else {
-            snprintf(items[7], 34, "SWR Guard: OFF");
+            snprintf(items[9], 34, "SWR Guard: OFF");
         }
-        snprintf(items[8],  34, "RX Audio : %s (Spk/3.5mm)", g_app.cfg.rx_audio_mon ? "ON" : "OFF");
-        snprintf(items[9],  34, "Spk Vol  : %u%% (RX/Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
-        snprintf(items[10], 34, "Sync QMX+ GPS (TM/GP;)");
-        snprintf(items[11], 34, "Auto-DT Clock Sync");
-        snprintf(items[12], 34, "Set UTC Time Manually");
-        snprintf(items[13], 34, "UTC Date : %s%s",
+        snprintf(items[10], 34, "RX Audio : %s (Spk/3.5mm)", g_app.cfg.rx_audio_mon ? "ON" : "OFF");
+        snprintf(items[11], 34, "Spk Vol  : %u%% (RX/Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
+        snprintf(items[12], 34, "Sync QMX+ GPS (TM/GP;)");
+        snprintf(items[13], 34, "Auto-DT Clock Sync");
+        snprintf(items[14], 34, "Set UTC Time Manually");
+        snprintf(items[15], 34, "UTC Date : %s%s",
                  has_dt ? dstr : (g_app.cfg.qso_date[0] ? g_app.cfg.qso_date : "Not Set"),
                  g_app.date_from_qmx ? " GPS" : (g_app.date_synced ? " OK" : ""));
-        snprintf(items[14], 34, "Log CW QSO (-> SD ADIF)");
-        snprintf(items[15], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
-        snprintf(items[16], 34, "CW Macros (1-4)");
-        snprintf(items[17], 34, "USB Host Diagnostics");
-        snprintf(items[18], 34, "Keybindings Help");
-        snprintf(items[19], 34, "Close Menu");
+        snprintf(items[16], 34, "Log CW QSO (-> SD ADIF)");
+        snprintf(items[17], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
+        snprintf(items[18], 34, "CW Macros (1-4)");
+        snprintf(items[19], 34, "USB Host Diagnostics");
+        snprintf(items[20], 34, "Keybindings Help");
+        snprintf(items[21], 34, "Close Menu");
 
-        const int total = 20;
+        const int total = 22;
         int cur = g_app.menu_cursor;
         if (cur < 0) cur = 0;
         if (cur >= total) cur = total - 1;
@@ -887,7 +966,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawString("TAB:FT8/FT4/CW/WSPR `:Menu/Stop", ox + 6, oy + 18);
         d.drawString("FTx: T=CQ ENT=Rep E=Ev/Od Q=Mod", ox + 6, oy + 30);
         d.drawString("FTx: F=ClearTX A=AutoDT V=Audio", ox + 6, oy + 42);
-        d.drawString("TIME: G=GPS S=Snap [/]=+-0.1s", ox + 6, oy + 54);
+        d.drawString("WF : W=Color -/==Gain G=GPS", ox + 6, oy + 54);
         d.drawString("CW : Type+ENT Fn+1..4 Fn+A=Aud", ox + 6, oy + 66);
         d.drawString("CW : Fn+;/ .=WPM  Fn+,/.=Pitch", ox + 6, oy + 78);
         d.drawString("WSPR: T=Arm P=dBm F=Clear B=Bnd", ox + 6, oy + 89);
@@ -916,7 +995,7 @@ static void draw_overlay() {
 } // namespace
 
 void ui_init() {
-    build_waterfall_lut();
+    build_waterfall_lut(g_app.cfg.wf_palette);
 
     M5Cardputer.Display.setRotation(1);
     M5Cardputer.Display.fillScreen(COL_BG);
