@@ -405,6 +405,8 @@ void cw_engine_play_splash_callsign(const char* callsign) {
     uint8_t  wpm   = (g_app.cfg.cw_wpm > 22) ? g_app.cfg.cw_wpm : 22;
     uint32_t dit   = 1200U / (uint32_t)wpm;
     uint16_t pitch = g_app.cfg.cw_pitch_hz;
+    size_t   clen  = strlen(callsign);
+    uint8_t  tsize = (clen <= 7) ? 3 : 2; // Large centered callsign (3x for <=7 chars, 2x for longer)
 
     auto wait_or_skip = [](uint32_t ms) -> bool {
         uint32_t t0 = millis();
@@ -419,44 +421,55 @@ void cw_engine_play_splash_callsign(const char* callsign) {
         return true;
     };
 
-    auto draw_splash_cw = [&](size_t active_idx, const char* sym, bool key_down) {
-        M5Cardputer.Display.fillRect(0, 74, SCREEN_W, 42, COL_BG);
-        M5Cardputer.Display.setTextDatum(MC_DATUM);
-        M5Cardputer.Display.setTextSize(1);
+    char revealed[16] = {};
+    size_t rev_len = 0;
 
-        char hdr[32];
-        snprintf(hdr, sizeof(hdr), "DE %s  %s", callsign, sym ? sym : "");
-        M5Cardputer.Display.setTextColor(key_down ? COL_YELLOW : COL_GREEN, COL_BG);
-        M5Cardputer.Display.drawString(hdr, SCREEN_W / 2, 84);
-
-        // Live CW key LED + progress dots
-        M5Cardputer.Display.fillCircle(SCREEN_W / 2, 102, 5, key_down ? COL_YELLOW : 0x2104);
-        M5Cardputer.Display.drawCircle(SCREEN_W / 2, 102, 5, COL_CYAN);
-        (void)active_idx;
+    auto draw_splash_state = [&](bool key_down) {
+        M5Cardputer.Display.fillRect(0, 74, SCREEN_W, 40, COL_BG);
+        if (rev_len > 0) {
+            M5Cardputer.Display.setTextDatum(MC_DATUM);
+            M5Cardputer.Display.setTextSize(tsize);
+            M5Cardputer.Display.setTextColor(COL_YELLOW, COL_BG);
+            M5Cardputer.Display.drawString(revealed, SCREEN_W / 2, 90);
+            M5Cardputer.Display.setTextSize(1);
+        }
+        // Subtle live keying LED below the callsign
+        M5Cardputer.Display.fillCircle(SCREEN_W / 2, 110, 3, key_down ? COL_GREEN : 0x2104);
     };
 
     // Keep rx_audio_mon_task muted while splash Morse plays on speaker ch 0
     g_app.cw_practice_active = true;
     M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
 
+    // Clear init text line before progressive callsign reveal begins
+    draw_splash_state(false);
     bool ok = wait_or_skip(120);
+
     for (size_t i = 0; ok && callsign[i] != '\0'; ++i) {
         const char* code = encode_morse_char(callsign[i]);
         if (!code) continue;
 
         for (size_t k = 0; ok && code[k] != '\0'; ++k) {
             uint32_t on_ms = (code[k] == '-') ? (dit * 3U) : dit;
-            draw_splash_cw(i, code, true);
+            draw_splash_state(true);
             M5Cardputer.Speaker.tone((float)pitch);
             ok = wait_or_skip(on_ms);
             M5Cardputer.Speaker.stop();
-            draw_splash_cw(i, code, false);
+            draw_splash_state(false);
             if (!ok) break;
 
             if (code[k + 1] != '\0') {
                 ok = wait_or_skip(dit);
             }
         }
+
+        // Reveal this character right after its Morse sequence finishes!
+        if (ok && rev_len < sizeof(revealed) - 1) {
+            revealed[rev_len++] = callsign[i];
+            revealed[rev_len]   = '\0';
+            draw_splash_state(false);
+        }
+
         if (ok && callsign[i + 1] != '\0') {
             ok = wait_or_skip(dit * 3U);
         }
@@ -464,7 +477,7 @@ void cw_engine_play_splash_callsign(const char* callsign) {
 
     M5Cardputer.Speaker.stop();
     g_app.cw_practice_active = false;
-    if (ok) wait_or_skip(220);
+    if (ok) wait_or_skip(450);
 }
 
 void cw_engine_format_macro(uint8_t idx, char* out_buf, size_t len) {
