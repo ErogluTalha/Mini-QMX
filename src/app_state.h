@@ -48,6 +48,7 @@ enum class QsoStep : uint8_t {
 };
 
 struct Ft8DecodedMsg {
+    uint32_t seq_id;        // Monotonic arrival sequence (for newest-first tie breaking)
     uint32_t timestamp_sec; // UTC seconds of day
     int8_t   snr;           // dB (-24 .. +20)
     float    dt;            // Time offset in seconds

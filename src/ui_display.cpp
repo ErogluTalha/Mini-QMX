@@ -262,9 +262,10 @@ static void draw_waterfall() {
         s_wf_spr.drawFastVLine(tx_x, 4, UI_WF_H - 4, cur_col);
         s_wf_spr.drawFastVLine(tx_x + bw_px, UI_SPEC_H, 6, cur_col);
 
-        if (g_app.ft8_msg_count > 0) {
-            int idx = ((int)g_app.ft8_msg_head - 1 - g_app.ft8_selected_idx + FT8_MAX_HISTORY * 2) % FT8_MAX_HISTORY;
-            int rx_x = ft8_hz_to_x((float)g_app.ft8_msgs[idx].freq_hz);
+        Ft8DecodedMsg sorted_wf[FT8_MAX_HISTORY];
+        int wf_cnt = ft8_engine_get_sorted_msgs(sorted_wf, FT8_MAX_HISTORY);
+        if (wf_cnt > 0 && g_app.ft8_selected_idx >= 0 && g_app.ft8_selected_idx < wf_cnt) {
+            int rx_x = ft8_hz_to_x((float)sorted_wf[g_app.ft8_selected_idx].freq_hz);
             s_wf_spr.fillTriangle(rx_x - 2, UI_SPEC_H - 1, rx_x + 2, UI_SPEC_H - 1, rx_x, UI_SPEC_H + 3, COL_GREEN);
         }
     } else if (mode == OpMode::WSPR) {
@@ -299,9 +300,11 @@ static void draw_decoder_ftx() {
     s_dec_spr.setTextSize(1);
     s_dec_spr.setTextDatum(TL_DATUM);
 
+    // Fetch priority-sorted list: 1. Calling/Replying to ME -> 2. New CQ -> 3. B4 CQ -> 4. Other
+    Ft8DecodedMsg sorted[FT8_MAX_HISTORY];
+    int total_sorted = ft8_engine_get_sorted_msgs(sorted, FT8_MAX_HISTORY);
+
     app_state_lock();
-    uint16_t count   = g_app.ft8_msg_count;
-    uint16_t head    = g_app.ft8_msg_head;
     int16_t  sel     = g_app.ft8_selected_idx;
     bool     dec     = g_app.ft8_decoding;
     bool     uac     = g_app.uac_streaming;
@@ -313,16 +316,15 @@ static void draw_decoder_ftx() {
     int vis_idx[4];
     int vis_n = 0;
 
-    if (count > 0) {
+    if (total_sorted > 0) {
         if (sel < 0) sel = 0;
-        if (sel >= count) sel = count - 1;
+        if (sel >= total_sorted) sel = total_sorted - 1;
         g_app.ft8_selected_idx = sel;
 
         int start = (sel >= 4) ? (sel - 3) : 0;
-        for (int row = 0; row < 4 && (start + row) < count; ++row) {
+        for (int row = 0; row < 4 && (start + row) < total_sorted; ++row) {
             int rank = start + row;
-            int ring_i = ((int)head - 1 - rank + FT8_MAX_HISTORY * 2) % FT8_MAX_HISTORY;
-            vis[vis_n] = g_app.ft8_msgs[ring_i];
+            vis[vis_n]     = sorted[rank];
             vis_idx[vis_n] = rank;
             vis_n++;
         }

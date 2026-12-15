@@ -23,6 +23,14 @@ void ft8_engine_stop_tx();
 void ft8_engine_build_tx_message();
 void ft8_engine_clear_messages();
 
+// Fill out_msgs with priority-sorted decoded messages:
+//   1. Calling/Replying to ME (is_for_me)
+//   2. New CQ calls (is_cq && !is_worked_b4)
+//   3. Worked-B4 CQ calls (is_cq && is_worked_b4)
+//   4. Other QSO traffic
+// Within each tier, newest messages appear first. Returns count written (<= max_out).
+int  ft8_engine_get_sorted_msgs(Ft8DecodedMsg* out_msgs, int max_out);
+
 // Apply median DT offset from latest decoded slot to synchronize clock offline (GPS-free!)
 bool ft8_engine_apply_auto_dt();
 

@@ -51,9 +51,12 @@ static void apply_band_and_mode(bool send_cat) {
     app_state_unlock();
 
     ui_clear_waterfall();
+    // Always clear previous FT8/FT4 message list on mode or band change so FT8 & FT4 never mix!
+    ft8_engine_clear_messages();
     if (!is_ftx_mode(mode)) {
         ft8_engine_stop_tx();
     } else {
+        ft8_engine_stop_tx();
         ft8_engine_reconfigure_protocol(mode);
     }
     if (mode != OpMode::WSPR) {

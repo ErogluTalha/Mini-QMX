@@ -134,6 +134,29 @@ static void rx_audio_mon_task(void* arg) {
     }
 }
 
+// Auto-baseline waterfall noise floor tracker (prevents overly bright/washed-out waterfall on HF!)
+static float             s_wf_floor_db  = -75.0f;
+static bool              s_wf_floor_init = false;
+
+static float estimate_noise_floor_db(const float* db_bins) {
+    // Sample 60 evenly spaced bins and take the 25th percentile (15th lowest) -> robust noise floor!
+    float samp[60];
+    for (int i = 0; i < 60; ++i) {
+        samp[i] = db_bins[i * 4];
+    }
+    // Partial selection sort for lowest 16 values
+    for (int i = 0; i < 16; ++i) {
+        int min_idx = i;
+        for (int j = i + 1; j < 60; ++j) {
+            if (samp[j] < samp[min_idx]) min_idx = j;
+        }
+        float tmp = samp[i];
+        samp[i] = samp[min_idx];
+        samp[min_idx] = tmp;
+    }
+    return samp[15];
+}
+
 static void compute_waterfall_frame() {
     if (!s_wf_fft_cfg || !s_wf_time || !s_wf_freq) return;
 
@@ -143,10 +166,11 @@ static void compute_waterfall_frame() {
     kiss_fftr(s_wf_fft_cfg, s_wf_time, s_wf_freq);
 
     const OpMode mode     = g_app.cfg.mode;
-    const float  gain_db  = (float)g_app.cfg.wf_gain;
+    const float  gain_db  = (float)g_app.cfg.wf_gain; // 0..60 (25 = neutral dark-blue noise floor)
     const float  cw_pitch = (float)g_app.cfg.cw_pitch_hz;
     const float  norm_sq  = 4.0f / ((float)WF_FFT_SIZE * (float)WF_FFT_SIZE);
 
+    float   db_bins[SCREEN_W];
     uint8_t row[SCREEN_W];
 
     // Always update the 200..3000 Hz slow-decay peak-hold tracker (used by Find Clear TX)
@@ -156,21 +180,15 @@ static void compute_waterfall_frame() {
         float re = s_wf_freq[bin].r;
         float im = s_wf_freq[bin].i;
         float pwr = (re * re + im * im) * norm_sq;
-        // ~15 second half-life @ 23.4 Hz FFT rate -> 0.9965 decay per frame
         float prev = s_bin_peak_hold[x] * 0.9965f;
         s_bin_peak_hold[x] = (pwr > prev) ? pwr : prev;
 
         if (mode != OpMode::CW) {
-            float db = 10.0f * log10f(1e-12f + pwr);
-            float v = (db + 95.0f + gain_db) * 3.2f;
-            if (v < 0.0f) v = 0.0f;
-            if (v > 255.0f) v = 255.0f;
-            row[x] = (uint8_t)v;
+            db_bins[x] = 10.0f * log10f(1e-12f + pwr);
         }
     }
 
     if (mode == OpMode::CW) {
-        // CW Mode: Zoomed +/-700 Hz window centered on cw_pitch_hz
         float f_start = cw_pitch - 700.0f;
         if (f_start < 50.0f) f_start = 50.0f;
         float hz_per_px = 1400.0f / (float)SCREEN_W;
@@ -185,12 +203,28 @@ static void compute_waterfall_frame() {
             float p0 = (s_wf_freq[b0].r * s_wf_freq[b0].r + s_wf_freq[b0].i * s_wf_freq[b0].i) * norm_sq;
             float p1 = (s_wf_freq[b0 + 1].r * s_wf_freq[b0 + 1].r + s_wf_freq[b0 + 1].i * s_wf_freq[b0 + 1].i) * norm_sq;
             float pwr = p0 * (1.0f - frac) + p1 * frac;
-            float db = 10.0f * log10f(1e-12f + pwr);
-            float v = (db + 95.0f + gain_db) * 3.2f;
-            if (v < 0.0f) v = 0.0f;
-            if (v > 255.0f) v = 255.0f;
-            row[x] = (uint8_t)v;
+            db_bins[x] = 10.0f * log10f(1e-12f + pwr);
         }
+    }
+
+    // Track smoothed noise floor so background stays calm dark-blue and signals pop in cyan/yellow/red!
+    float cur_floor = estimate_noise_floor_db(db_bins);
+    if (!s_wf_floor_init) {
+        s_wf_floor_db   = cur_floor;
+        s_wf_floor_init = true;
+    } else {
+        s_wf_floor_db = 0.92f * s_wf_floor_db + 0.08f * cur_floor;
+    }
+
+    // User wf_gain (0..60, default 25) shifts brightness by +/-15 dB relative to auto noise floor
+    float user_offset_db = (gain_db - 25.0f) * 0.6f;
+    for (int x = 0; x < SCREEN_W; ++x) {
+        float rel_db = (db_bins[x] - s_wf_floor_db) + user_offset_db;
+        // Noise floor (0 dB rel) -> v=14 (dark blue), +12 dB -> cyan, +25 dB -> yellow, +40 dB -> red/white
+        float v = 14.0f + rel_db * 5.6f;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 255.0f) v = 255.0f;
+        row[x] = (uint8_t)v;
     }
 
     for (int x = 0; x < SCREEN_W; ++x) {

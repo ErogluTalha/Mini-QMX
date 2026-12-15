@@ -5,6 +5,21 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.1] - 2026-12-15
+### Düzeltildi (FT8/FT4 Saha Testi Hotfix)
+- **Auto-QSO Rapor İlerleme Hatası Giderildi ([src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Karşı istasyondan sinyal raporu (`-09`, `R-09`, `RR73`, `73`) geldiğinde veya doğrudan bize cevap veren/rapor gönderen bir satıra `Enter` basıldığında artık düz Grid çağrısına takılı kalmıyor; otomatik olarak doğru QSO aşamasına (`R-xx → RR73 → 73`) geçiyor ve ekranda `AUTO-> ...` bildirimi gösteriyor.
+  - `<CALL>` köşeli parantezli, `/P` / `/R` ekli ve tek haneli raporlu FT8/FT4 mesajları da güvenilir şekilde eşleştiriliyor.
+- **Öncelik Sıralı RX Mesaj Listesi ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Çözümlenen istasyonlar artık öncelik sırasıyla listelenir: **1) Bana cevap veren / beni çağıranlar (Sarı)** → **2) Yeni CQ çağrıları (Yeşil)** → **3) Daha önce çalışılan CQ'lar (`*`)** → **4) Diğer QSO'lar**.
+  - Bize yönelik yeni bir mesaj geldiğinde imleç otomatik en üste (0. satıra) odaklanır.
+- **FT8 ↔ FT4 / Band Geçişinde Liste Temizleme ([src/main.cpp](src/main.cpp)):**
+  - Mod veya band değiştirildiğinde önceki FT8/FT4 mesajları ve eski `Auto-DT` bilgisi otomatik temizlenir; listeler artık birbirine karışmaz.
+- **Otomatik Kontrastlı Waterfall ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - Her karede 25. yüzdelik gürültü tabanı (`auto-baseline`) takip edilerek arka plan sakin koyu mavi/siyah tonlarda tutulur, gerçek FT8/FT4/CW sinyalleri net camgöbeği/sarı/kırmızı olarak öne çıkar (`-` / `=` ile ince parlaklık ayarı korunur).
+
+---
+
 ## [v1.2.4] - 2026-12-15
 ### İyileştirildi
 - **RX Ses Monitörü AGC Kazancı `+72 dB`'ye Çıkarıldı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
