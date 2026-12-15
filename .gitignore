@@ -6,3 +6,4 @@ sdkconfig.cardputer-adv.old
 dependencies.lock
 *.pyc
 __pycache__/
+sim/

@@ -1,6 +1,6 @@
-# QMX+ FT8 / CW Transceiver App for M5Stack Cardputer-Adv
+# Mini-QMX-ADV — QMX+ FT8 / FT4 / CW / WSPR App for M5Stack Cardputer-Adv
 
-> **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.md](CHANGELOG.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX/releases) sayfasından ulaşabilirsiniz.
+> **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.md](CHANGELOG.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 
 **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden, canlı renkli **waterfall**, **FT8/FT4 decode/TX (Oto-QSO)**, **WSPR-2 beacon** ve **CW decode/TX/pratik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
@@ -61,11 +61,11 @@
 
 Derleme sonrasında oluşan binary dosya:
 ```
-release/QMX_FT8_CW_CardputerAdv.bin
+release/Mini-QMX-ADV.bin
 ```
 
-1. MicroSD kartta `/apps/` klasörüne `QMX_FT8_CW_CardputerAdv.bin` dosyasını kopyalayın.
-2. Cardputer-Adv üzerinde **M5Launcher** menüsünden `SD → apps → QMX_FT8_CW_CardputerAdv.bin` seçip çalıştırın.
+1. MicroSD kartta `/apps/` klasörüne `Mini-QMX-ADV.bin` (veya sürümlü `Mini-QMX-ADV_v1.2.4.4.bin`) dosyasını kopyalayın.
+2. Cardputer-Adv üzerinde **M5Launcher** menüsünden `SD → apps → Mini-QMX-ADV.bin` seçip çalıştırın.
 3. İsteğe bağlı olarak doğrudan USB ile flashlamak için:
    ```bash
    pio run -t upload
@@ -131,12 +131,12 @@ Derleme tamamlandığında `src/config.h` içindeki `APP_VERSION` değerine gör
 ```text
 release/
 ├── latest/
-│   └── QMX_FT8_CW_CardputerAdv.bin         # Her zaman en güncel derleme
-├── v1.1.1/
-│   ├── QMX_FT8_CW_CardputerAdv_v1.1.1.bin  # Sürüme özel arşiv .bin
-│   ├── src_v1.1.1.zip                      # O sürümün tam kaynak kodu yedeği
+│   └── Mini-QMX-ADV.bin                    # Her zaman en güncel derleme
+├── v1.2.4.4/
+│   ├── Mini-QMX-ADV_v1.2.4.4.bin           # Sürüme özel arşiv .bin
+│   ├── src_v1.2.4.4.zip                    # O sürümün tam kaynak kodu yedeği
 │   └── build_info.txt                      # Tarih, boyut ve SHA256
-└── QMX_FT8_CW_CardputerAdv.bin
+└── Mini-QMX-ADV.bin
 ```
 
 Tüm sürüm notları [CHANGELOG.md](CHANGELOG.md) dosyasında tutulur. Yeni bir değişiklik öncesi `src/config.h` içindeki `APP_VERSION` numarasını artırıp derlemek yeterlidir.

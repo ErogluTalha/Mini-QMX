@@ -63,10 +63,10 @@ def copy_m5launcher_bin(source, target, env):
     os.makedirs(ver_dir, exist_ok=True)
     os.makedirs(latest_dir, exist_ok=True)
 
-    ver_bin = os.path.join(ver_dir, f"QMX_FT8_CW_CardputerAdv_v{version}.bin")
+    ver_bin = os.path.join(ver_dir, f"Mini-QMX-ADV_v{version}.bin")
     src_zip = os.path.join(ver_dir, f"src_v{version}.zip")
-    latest_bin = os.path.join(latest_dir, "QMX_FT8_CW_CardputerAdv.bin")
-    root_bin = os.path.join(release_root, "QMX_FT8_CW_CardputerAdv.bin")
+    latest_bin = os.path.join(latest_dir, "Mini-QMX-ADV.bin")
+    root_bin = os.path.join(release_root, "Mini-QMX-ADV.bin")
 
     shutil.copy2(src_bin, ver_bin)
     shutil.copy2(src_bin, latest_bin)
@@ -80,21 +80,21 @@ def copy_m5launcher_bin(source, target, env):
 
     info_path = os.path.join(ver_dir, "build_info.txt")
     with open(info_path, "w", encoding="utf-8") as f:
-        f.write(f"App      : QMX+ FT8/CW for M5Stack Cardputer-Adv\n")
+        f.write(f"App      : Mini-QMX-ADV (QMX+ FT8/FT4/CW/WSPR for M5Stack Cardputer-Adv)\n")
         f.write(f"Version  : v{version}\n")
         f.write(f"Built    : {now_str}\n")
-        f.write(f"Binary   : QMX_FT8_CW_CardputerAdv_v{version}.bin\n")
+        f.write(f"Binary   : Mini-QMX-ADV_v{version}.bin\n")
         f.write(f"Snapshot : src_v{version}.zip\n")
         f.write(f"Size     : {size_bytes} bytes ({size_kb:.1f} KB)\n")
         f.write(f"SHA256   : {digest}\n")
 
     print("\n============================================================")
-    print(f" M5Launcher App Binary Ready!  (v{version})")
+    print(f" Mini-QMX-ADV M5Launcher Binary Ready!  (v{version})")
     print(f" Versioned : {ver_bin}")
     print(f" SourceZip : {src_zip}")
     print(f" Latest    : {latest_bin}")
     print(f" Size      : {size_kb:.1f} KB  |  SHA256: {digest[:16]}...")
-    print(" Copy to SD card -> /apps/QMX_FT8_CW_CardputerAdv.bin")
+    print(" Copy to SD card -> /apps/Mini-QMX-ADV.bin")
     print("============================================================\n")
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", copy_m5launcher_bin)

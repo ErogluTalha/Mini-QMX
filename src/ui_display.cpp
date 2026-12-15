@@ -712,7 +712,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
 
     if (g_app.overlay == UiOverlay::MENU) {
         d.setTextColor(COL_CYAN, 0x0861);
-        d.drawString("QMX+ SETTINGS  (Up/Dn + Enter)", ox + 8, oy + 5);
+        d.drawString("MINI-QMX-ADV   (Up/Dn + Enter)", ox + 8, oy + 5);
         d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
 
         const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);

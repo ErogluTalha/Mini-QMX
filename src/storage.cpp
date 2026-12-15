@@ -252,9 +252,9 @@ static bool write_adif_record_to_sd(const char* dx_call, const char* dx_grid,
     }
 
     if (need_header) {
-        f.println("QMX+ Cardputer-Adv ADIF Log");
+        f.println("Mini-QMX-ADV (Cardputer-Adv) ADIF Log");
         f.println("<ADIF_VER:5>3.1.4");
-        f.println("<PROGRAMID:16>QMX_CardputerAdv");
+        f.println("<PROGRAMID:12>Mini-QMX-ADV");
         f.println("<EOH>");
     }
 

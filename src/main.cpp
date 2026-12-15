@@ -815,7 +815,7 @@ void setup() {
     M5Cardputer.Display.setTextDatum(MC_DATUM);
     M5Cardputer.Display.setTextSize(2);
     M5Cardputer.Display.setTextColor(COL_CYAN, COL_BG);
-    M5Cardputer.Display.drawString("QMX+ FT8/CW", SCREEN_W / 2, 36);
+    M5Cardputer.Display.drawString(APP_NAME, SCREEN_W / 2, 36);
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(COL_TEXT, COL_BG);
     M5Cardputer.Display.drawString("FT8 | FT4 | CW | WSPR  v" APP_VERSION, SCREEN_W / 2, 62);
@@ -848,7 +848,7 @@ void setup() {
     } else if (!usb_ok) {
         app_set_toast("WARN: USB Host Err!", 4000);
     } else {
-        app_set_toast("v" APP_VERSION " Ready - Plug QMX+ USB", 2800);
+        app_set_toast(APP_NAME " v" APP_VERSION " Ready", 2800);
     }
 }
 

@@ -1,4 +1,4 @@
-name: Build & Release Cardputer-Adv Firmware
+name: Build & Release Mini-QMX-ADV Firmware
 
 on:
   push:
@@ -40,10 +40,10 @@ jobs:
       - name: Upload Firmware Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QMX_FT8_CW_CardputerAdv-${{ github.ref_name }}
+          name: Mini-QMX-ADV-${{ github.ref_name }}
           path: |
-            release/latest/QMX_FT8_CW_CardputerAdv.bin
-            release/v*/QMX_FT8_CW_CardputerAdv_v*.bin
+            release/latest/Mini-QMX-ADV.bin
+            release/v*/Mini-QMX-ADV_v*.bin
             release/v*/build_info.txt
 
       - name: Extract Release Notes from CHANGELOG.md
@@ -64,8 +64,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Mini-QMX-ADV ${{ github.ref_name }}
           body_path: release_notes.md
           files: |
-            release/${{ github.ref_name }}/QMX_FT8_CW_CardputerAdv_${{ github.ref_name }}.bin
+            release/${{ github.ref_name }}/Mini-QMX-ADV_${{ github.ref_name }}.bin
             release/${{ github.ref_name }}/build_info.txt
             release/${{ github.ref_name }}/src_${{ github.ref_name }}.zip

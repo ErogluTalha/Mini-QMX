@@ -5,6 +5,15 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.4] - 2026-12-15
+### Değiştirildi (Proje Yeniden Adlandırma — `Mini-QMX-ADV`)
+- **Proje ve Uygulama Adı `Mini-QMX-ADV` Olarak Güncellendi:**
+  - Açılış ekranı (`APP_NAME`), Ayarlar Menüsü başlığı (`MINI-QMX-ADV`), hazır bildirimi ve ADIF log başlığı (`<PROGRAMID:12>Mini-QMX-ADV`) güncellendi ([src/config.h](src/config.h), [src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/storage.cpp](src/storage.cpp)).
+  - M5Launcher derleme ve GitHub Release dosya adları `Mini-QMX-ADV_v<SÜRÜM>.bin` / `Mini-QMX-ADV.bin` olarak güncellendi ([scripts/post_build_m5launcher.py](scripts/post_build_m5launcher.py), [.github/workflows/build.yml](.github/workflows/build.yml)).
+  - GitHub depo bağlantıları ve dokümantasyon `Mini-QMX-ADV` olarak yenilendi ([README.md](README.md)).
+
+---
+
 ## [v1.2.4.3] - 2026-12-15
 ### Düzeltildi & İyileştirildi (FT8/FT4 Decode Durması & Waterfall Palet/Kontrast)
 - **FT8/FT4 Decode Durması ("DECODE Çıkmıyor / Reset Gerekiyor") Hatası Kalıcı Giderildi ([lib/ft8_lib/common/monitor.c](lib/ft8_lib/common/monitor.c), [src/ft8_engine.cpp](src/ft8_engine.cpp), [src/time_sync.cpp](src/time_sync.cpp)):**
