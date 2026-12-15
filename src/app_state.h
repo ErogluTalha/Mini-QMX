@@ -29,6 +29,8 @@ enum class UiOverlay : uint8_t {
     EDIT_CALLSIGN,  // Edit My Callsign
     EDIT_GRID,      // Edit Maidenhead Grid (4 chars)
     EDIT_TIME,      // Manual UTC HH:MM:SS entry
+    EDIT_DATE,      // Manual UTC Date YYYYMMDD entry
+    PROMPT_QSO_DATE,// Post-QSO UTC Date prompt when QMX+ GPS date unavailable
     SELECT_BAND,    // Quick band picker
     CW_MACROS,      // Quick CW macro picker
     CW_LOG_QSO,     // Quick manual CW QSO logger -> SD ADIF
@@ -61,9 +63,21 @@ struct Ft8DecodedMsg {
     uint8_t  slot_parity;   // 0=even, 1=odd
 };
 
+struct PendingQsoLog {
+    bool     valid;
+    char     dx_call[12];
+    char     dx_grid[8];
+    uint32_t freq_hz;
+    char     mode_str[8];
+    char     rst_sent[8];
+    char     rst_rcvd[8];
+    char     time_on[8];
+};
+
 struct StationConfig {
     char     callsign[12];    // e.g. "TA1ABC"
     char     grid[8];         // e.g. "KN41"
+    char     qso_date[10];    // Last known UTC date "YYYYMMDD" (NVS persisted)
     uint8_t  band_idx;        // Index into kBandPresets
     OpMode   mode;            // FT8, FT4, CW, or WSPR
     uint16_t ft8_tx_hz;       // FT8/FT4 TX audio tone offset (default 1500 Hz)
@@ -100,9 +114,11 @@ struct AppState {
     volatile uint16_t swr_x100;         // QMX+ TX SWR in hundredths from SW; (121=1.21)
     volatile bool     swr_tripped;      // Set true if SWR guard aborted TX
 
-    // Clock / Time Sync
+    // Clock / Time & Date Sync
     bool              time_synced;      // True after QMX GPS TM; or manual/Auto-DT set
     bool              time_from_qmx;    // True if last sync came from QMX+ TM;
+    bool              date_synced;      // True after QMX+ GPS GP; or user date confirm this session
+    bool              date_from_qmx;    // True if date came from QMX+ GPS GP;
     char              sync_status[36];  // Short toast/status string
     uint32_t          status_expire_ms; // millis() when toast disappears
 
@@ -119,6 +135,7 @@ struct AppState {
     int8_t            dx_snr_tx;        // SNR DX sent to us
     char              ft8_tx_msg[36];   // Next / current TX message
     uint8_t           ft8_tx_cycles;    // Watchdog counter (stops after 6 repeats)
+    bool              qso_logged;       // True once active QSO has been written to ADIF
     uint32_t          ft8_decoded_total;
     float             ft8_median_dt;    // Median DT of latest decode slot (for Auto-DT)
     bool              ft8_median_dt_ok;
@@ -155,6 +172,7 @@ struct AppState {
     // Storage
     bool              sd_mounted;
     uint32_t          qso_logged_count;
+    PendingQsoLog     pending_qso;
 
     // UI state
     UiOverlay         overlay;

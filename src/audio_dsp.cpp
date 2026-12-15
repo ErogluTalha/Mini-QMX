@@ -268,6 +268,24 @@ bool audio_dsp_init() {
 void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_rate) {
     if (!samples || count == 0) return;
 
+    // Disable waterfall FFT & decoder feeds while transmitting so TX leakage never scrolls or corrupts AGC/floor
+    static bool s_was_tx = false;
+    const bool is_tx = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active);
+    if (is_tx) {
+        if (!s_was_tx) {
+            s_was_tx     = true;
+            s_wf_hop_cnt = 0;
+            s_wf_tail    = s_wf_head;
+            memset(s_spec_smooth, 0, sizeof(s_spec_smooth));
+        }
+        return;
+    } else if (s_was_tx) {
+        s_was_tx     = false;
+        s_wf_hop_cnt = 0;
+        s_wf_tail    = s_wf_head;
+        if (s_wf_ring) memset(s_wf_ring, 0, WF_FFT_SIZE * sizeof(float));
+    }
+
     uint8_t decim = (uint8_t)(sample_rate / DSP_SAMPLE_RATE);
     if (decim < 1) decim = 1;
 

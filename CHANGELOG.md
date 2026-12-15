@@ -5,6 +5,26 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.2] - 2026-12-15
+### Düzeltildi & Eklendi (FT8/FT4 Oto-QSO, Döngü Temizliği, TX Waterfall & ADIF Tarih)
+- **ADIF `<QSO_DATE:8>` Desteği — QMX+ GPS `GP;` & QSO Sonrası Tarih Girişi ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/time_sync.cpp](src/time_sync.cpp), [src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `/qmx_log.adi` kayıtlarına artık standart ADIF 3.1.4 **`<QSO_DATE:8>YYYYMMDD`** alanı yazılır (LoTW, QRZ, ClubLog ve eQSL uyumlu) ve `View QSO Log` (`L`) ekranında tarih (`AA/GG`) gösterilir.
+  - QMX+ zaman senkronunda (`G` / `BtnA` / otomatik bağlanma) `TM;` komutuna ek olarak QMX+ GPS tarih komutu **`GP;`** (firmware 1.04_004+) sorgulanır; GPS tarih dönerse otomatik alınır ve gece yarısı UTC geçişlerinde takvim otomatik +1 gün ilerler.
+  - QMX+ GPS tarihi alınamazsa (eski firmware veya GPS kilidi yoksa) ve oturumda henüz tarih girilmediyse, ilk QSO tamamlandığında otomatik olarak **`QSO DATE (YYYYMMDD) -> ADIF`** penceresi açılır (son kaydedilen tarih ön-dolu gelir; `Enter` ile onaylanır, oturumdaki sonraki QSO'lar tekrar sormadan bu tarihle kaydedilir).
+  - Ayrıca **`Menü → UTC Date`** satırından tarih istendiği zaman önceden girilebilir.
+- **Auto-QSO Tam Otomatik İlerleme Düzeltmeleri ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/config.h](src/config.h), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - **Yönlendirmeli 3 kelimeli CQ ayrıştırma hatası giderildi:** `CQ DX <ÇAĞRI>` / `CQ POTA <ÇAĞRI>` gibi grid içermeyen 3 kelimeli CQ'larda `dx_call` alanının `"DX"` olarak kaydedilmesi ve bu yüzden karşı istasyonun cevabının Auto-QSO tarafından eşleştirilememesi düzeltildi.
+  - **Önekli bileşik çağrı işaretleri & Hash tablosu:** `TA2/DL1ABC` gibi önekli çağrı işaretleri artık doğru taban çağrı işaretiyle eşleşiyor; kendi çağrı işaretimiz ve aktif DX istasyonu `ft8_lib` hash tablosuna otomatik eklenerek Type-4 non-standard cevapların `<...>` yerine çağrı işaretiyle çözülmesi sağlandı.
+  - **Decode süresi / TX slot kaçırma koruması:** FT8 decode tetikleme `13.10s`, FT4 `5.60s` olarak öne çekildi; TX kuruluyken sıradaki TX slotuna `0.32s` kala düşük skorlu gürültü adayları kesilerek `+0.48s` gönderiminin asla kaçırılmaması sağlandı (`tx_win` toleransı da genişletildi).
+  - **`RR73` sonrası otomatik durdurma & tekil ADIF kaydı:** `RR73` veya `73` gönderildikten sonra TX otomatik durur (karşı istasyon `RR73`'ü duymayıp tekrar `R-xx` gönderirse Auto-QSO otomatik yeniden `RR73` yollar) ve aynı QSO'nun `/qmx_log.adi` dosyasına çift yazılması engellendi.
+  - **Alt durum çubuğunda `AUTO` / `MAN` göstergesi:** `Auto QSO` ayarının açık (`EA`/`OA`, `AUTO`) veya kapalı (`EM`/`OM`, `MAN`) olduğu artık ana ekranda doğrudan görünür.
+- **Her RX Döngüsünde Otomatik Liste Temizliği ([src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Her FT8 (15 sn) veya FT4 (7.5 sn) alım döngüsü çözümlendiğinde önceki döngüye ait eski istasyonlar titreme olmadan otomatik temizlenir ve yalnızca güncel döngünün istasyonları öncelik sırasıyla listelenir (TX slotu boyunca son RX listesi ekranda kalır).
+- **Gönderme (TX) Sırasında Waterfall Devre Dışı ([src/audio_dsp.cpp](src/audio_dsp.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - TX aktifken waterfall FFT hesaplaması, kaydırma ve alıcı decoder beslemesi durdurulur; waterfall alanında temiz bir `TX ACTIVE - WATERFALL PAUSED` göstergesi (gönderme ton frekansı ve canlı SWR ile birlikte) gösterilir ve RX'e dönünce temizce devam eder.
+
+---
+
 ## [v1.2.4.1] - 2026-12-15
 ### Düzeltildi (FT8/FT4 Saha Testi Hotfix)
 - **Auto-QSO Rapor İlerleme Hatası Giderildi ([src/ft8_engine.cpp](src/ft8_engine.cpp)):**

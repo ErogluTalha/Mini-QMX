@@ -42,3 +42,10 @@ uint32_t time_sync_wspr_slot_index();
 
 // Format "HH:MM:SS" into buf (>= 9 bytes)
 void     time_sync_format_hms(char* buf, size_t len);
+
+// UTC Calendar Date (auto-synced from QMX+ GPS GP; or entered manually as YYYYMMDD;
+// automatically advances across UTC midnight!)
+bool     time_sync_set_date(int year, int month, int day, bool from_qmx);
+bool     time_sync_set_date_str(const char* yyyymmdd, bool from_qmx);
+bool     time_sync_get_date(int* year, int* month, int* day);
+bool     time_sync_format_date(char* buf, size_t len); // Writes "YYYYMMDD" (>= 9 bytes)

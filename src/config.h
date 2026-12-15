@@ -6,7 +6,7 @@
 // M5Stack Cardputer-Adv Hardware Configuration
 // ============================================================================
 #define APP_NAME            "QMX+ FT8/CW"
-#define APP_VERSION         "1.2.4.1"
+#define APP_VERSION         "1.2.4.2"
 
 // Display (ST7789V2 1.14" IPS)
 #define SCREEN_W            240
@@ -59,12 +59,12 @@
 #endif
 
 #define FT8_MAX_BLOCKS      86      // 86 * 0.16s = 13.76s (FT8 TX = 12.64s)
-#define FT8_DECODE_TRIGGER_S 13.35f // Trigger FT8 decode before 15.0s slot boundary
+#define FT8_DECODE_TRIGGER_S 13.10f // Trigger FT8 decode right after 12.64s+0.48s TX ends
 #define FT8_TONE_SPACING_HZ 6.25f
 #define FT8_NUM_SYMBOLS     79
 
 #define FT4_MAX_BLOCKS      135     // 135 * 0.048s = 6.48s (FT4 TX = 5.04s)
-#define FT4_DECODE_TRIGGER_S 5.95f  // Trigger FT4 decode before 7.5s slot boundary
+#define FT4_DECODE_TRIGGER_S 5.60f  // Trigger FT4 decode right after 5.04s+0.48s TX ends
 #define FT4_TONE_SPACING_HZ 20.833333f
 #define FT4_NUM_SYMBOLS     105
 #define FT4_SYMBOL_US       48000LL // 48 ms per FT4 symbol

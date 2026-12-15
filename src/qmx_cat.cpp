@@ -1,6 +1,7 @@
 #include "qmx_cat.h"
 #include "qmx_usb_host.h"
 #include "time_sync.h"
+#include "storage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,11 +16,71 @@ namespace {
 static char s_rx_line[96];
 static size_t s_rx_pos = 0;
 
-// Latest TM; response captured from QMX+
+// Latest TM; & GP; responses captured from QMX+
 static volatile uint32_t s_tm_seq   = 0;
 static volatile int      s_tm_hh    = -1;
 static volatile int      s_tm_mm    = -1;
 static volatile int      s_tm_ss    = -1;
+static volatile uint32_t s_gp_seq   = 0;
+
+// Flexibly parse a UTC calendar date from QMX+ CAT "GP...;" response (firmware 1.04_004+)
+// Supports YYYYMMDD (20YYMMDD), YYYY-MM-DD, YYYY/MM/DD, and DD/MM/YY / DD-MM-YY / DD.MM.YY
+static bool parse_date_from_gp_frame(const char* s, int* out_y, int* out_m, int* out_d) {
+    if (!s) return false;
+    size_t len = strlen(s);
+    // 1) Look for YYYY-MM-DD or YYYY/MM/DD
+    for (size_t i = 0; i + 10 <= len; ++i) {
+        if (s[i] == '2' && s[i + 1] == '0' &&
+            isdigit((unsigned char)s[i + 2]) && isdigit((unsigned char)s[i + 3]) &&
+            (s[i + 4] == '-' || s[i + 4] == '/') &&
+            isdigit((unsigned char)s[i + 5]) && isdigit((unsigned char)s[i + 6]) &&
+            (s[i + 7] == '-' || s[i + 7] == '/') &&
+            isdigit((unsigned char)s[i + 8]) && isdigit((unsigned char)s[i + 9])) {
+            int y = 2000 + (s[i + 2] - '0') * 10 + (s[i + 3] - '0');
+            int m = (s[i + 5] - '0') * 10 + (s[i + 6] - '0');
+            int d = (s[i + 8] - '0') * 10 + (s[i + 9] - '0');
+            if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+                *out_y = y; *out_m = m; *out_d = d;
+                return true;
+            }
+        }
+    }
+    // 2) Look for compact 8-digit 20YYMMDD
+    for (size_t i = 0; i + 8 <= len; ++i) {
+        if (s[i] == '2' && s[i + 1] == '0') {
+            bool all_dig = true;
+            for (size_t k = 0; k < 8; ++k) {
+                if (!isdigit((unsigned char)s[i + k])) { all_dig = false; break; }
+            }
+            if (all_dig) {
+                int y = 2000 + (s[i + 2] - '0') * 10 + (s[i + 3] - '0');
+                int m = (s[i + 4] - '0') * 10 + (s[i + 5] - '0');
+                int d = (s[i + 6] - '0') * 10 + (s[i + 7] - '0');
+                if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+                    *out_y = y; *out_m = m; *out_d = d;
+                    return true;
+                }
+            }
+        }
+    }
+    // 3) Look for DD/MM/YY, DD-MM-YY, or DD.MM.YY
+    for (size_t i = 0; i + 8 <= len; ++i) {
+        if (isdigit((unsigned char)s[i]) && isdigit((unsigned char)s[i + 1]) &&
+            (s[i + 2] == '/' || s[i + 2] == '-' || s[i + 2] == '.') &&
+            isdigit((unsigned char)s[i + 3]) && isdigit((unsigned char)s[i + 4]) &&
+            (s[i + 5] == '/' || s[i + 5] == '-' || s[i + 5] == '.') &&
+            isdigit((unsigned char)s[i + 6]) && isdigit((unsigned char)s[i + 7])) {
+            int d = (s[i] - '0') * 10 + (s[i + 1] - '0');
+            int m = (s[i + 3] - '0') * 10 + (s[i + 4] - '0');
+            int y = 2000 + (s[i + 6] - '0') * 10 + (s[i + 7] - '0');
+            if (y >= 2020 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+                *out_y = y; *out_m = m; *out_d = d;
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 static bool     s_was_connected     = false;
 static uint32_t s_last_vfo_ms       = 0;
@@ -76,6 +137,15 @@ static void handle_cat_frame(const char* frame) {
                 s_tm_mm = mm;
                 s_tm_ss = ss;
                 s_tm_seq = s_tm_seq + 1;
+            }
+        }
+    }
+    // GP...; -> QMX+ GPS Position, Date & Time (firmware 1.04_004+)
+    else if (frame[0] == 'G' && frame[1] == 'P' && n >= 8) {
+        int y = 0, m = 0, d = 0;
+        if (parse_date_from_gp_frame(frame + 2, &y, &m, &d)) {
+            if (time_sync_set_date(y, m, d, true)) {
+                s_gp_seq = s_gp_seq + 1;
             }
         }
     }
@@ -304,9 +374,26 @@ bool qmx_cat_sync_time_from_qmx() {
         time_sync_set_utc(init_hh, init_mm, init_ss, 500, true);
     }
 
+    // Also query QMX+ GPS Date via GP; (supported on QMX/QMX+ firmware 1.04_004+; harmlessly ignored on older fw)
+    uint32_t gp0 = s_gp_seq;
+    qmx_cat_send("GP;");
+    uint32_t gp_t0 = millis();
+    while (s_gp_seq == gp0 && (millis() - gp_t0) < 250) {
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+    bool got_date = (s_gp_seq != gp0);
+    if (got_date) {
+        storage_save_config(&g_app.cfg);
+    }
+
     char msg[36];
-    snprintf(msg, sizeof(msg), "QMX GPS %02d:%02d:%02d%s",
-             s_tm_hh, s_tm_mm, s_tm_ss, edge_locked ? " LOCK" : "");
+    if (got_date && g_app.cfg.qso_date[0]) {
+        snprintf(msg, sizeof(msg), "GPS %02d:%02d:%02d %s",
+                 s_tm_hh, s_tm_mm, s_tm_ss, g_app.cfg.qso_date);
+    } else {
+        snprintf(msg, sizeof(msg), "QMX GPS %02d:%02d:%02d%s",
+                 s_tm_hh, s_tm_mm, s_tm_ss, edge_locked ? " LOCK" : "");
+    }
     app_set_toast(msg, 3000);
     return true;
 }

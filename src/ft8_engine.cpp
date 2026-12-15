@@ -133,19 +133,49 @@ static void strip_call(const char* in, char* out, size_t out_len) {
     out[j] = '\0';
 }
 
-// Match two callsigns ignoring < > brackets, case, and optional /P or /R portable suffix
+// Extract the primary base callsign from a compound call (e.g. "DL1ABC/P" -> "DL1ABC", "TA2/DL1ABC" -> "DL1ABC")
+static void extract_base_call(const char* stripped, char* out, size_t out_len) {
+    out[0] = '\0';
+    if (!stripped || !stripped[0]) return;
+    const char* slash = strchr(stripped, '/');
+    if (!slash) {
+        strncpy(out, stripped, out_len - 1);
+        out[out_len - 1] = '\0';
+        return;
+    }
+    size_t len1 = (size_t)(slash - stripped);
+    const char* part2 = slash + 1;
+    size_t len2 = strlen(part2);
+    const char* best = (len2 > len1) ? part2 : stripped;
+    size_t best_len  = (len2 > len1) ? len2 : len1;
+    if (best_len >= out_len) best_len = out_len - 1;
+    memcpy(out, best, best_len);
+    out[best_len] = '\0';
+}
+
+// Match two callsigns ignoring < > brackets, case, and optional prefix/suffix (e.g. TA2/DL1ABC or DL1ABC/P)
 static bool calls_match(const char* a, const char* b) {
     char ca[16], cb[16];
     strip_call(a, ca, sizeof(ca));
     strip_call(b, cb, sizeof(cb));
     if (!ca[0] || !cb[0]) return false;
     if (strcmp(ca, cb) == 0) return true;
-    // Compare base calls before '/' (e.g. TA1ABC matches TA1ABC/P)
-    char* sa = strchr(ca, '/');
-    char* sb = strchr(cb, '/');
-    if (sa) *sa = '\0';
-    if (sb) *sb = '\0';
-    return (ca[0] && cb[0] && strcmp(ca, cb) == 0);
+    char ba[16], bb[16];
+    extract_base_call(ca, ba, sizeof(ba));
+    extract_base_call(cb, bb, sizeof(bb));
+    return (ba[0] && bb[0] && strcmp(ba, bb) == 0);
+}
+
+// Register a callsign in ft8_lib's hash table so Type-4 non-standard replies resolve <CALL> instead of <...>
+static void seed_callsign_hash(const char* call) {
+    char clean[16];
+    strip_call(call, clean, sizeof(clean));
+    if (strlen(clean) < 3) return;
+    char dummy[32];
+    snprintf(dummy, sizeof(dummy), "CQ %s KN41", clean);
+    ftx_message_t tmp;
+    ftx_message_init(&tmp);
+    ftx_message_encode(&tmp, &s_hash_if, dummy);
 }
 
 static bool is_grid4(const char* s) {
@@ -171,10 +201,51 @@ static bool is_snr_token(const char* s, bool* has_r, int8_t* val) {
     return false;
 }
 
+static bool is_rst3_token(const char* s) {
+    return s && strlen(s) == 3 &&
+           s[0] >= '1' && s[0] <= '5' &&
+           s[1] >= '1' && s[1] <= '9' &&
+           s[2] >= '1' && s[2] <= '9';
+}
+
+// Parse CQ messages cleanly, handling both "CQ CALL GRID" and directed "CQ DX CALL [GRID]" / "CQ POTA CALL"
+static void parse_cq_tokens(char tok[4][16], int n, char* out_call, size_t call_len,
+                            char* out_grid, size_t grid_len) {
+    if (out_call && call_len > 0) out_call[0] = '\0';
+    if (out_grid && grid_len > 0) out_grid[0] = '\0';
+    if (n < 2) return;
+
+    const char* raw_call = "";
+    const char* raw_grid = "";
+    if (n >= 4) {
+        // "CQ DX DL1ABC JO31" or "CQ POTA W1AW FN31"
+        raw_call = tok[2];
+        raw_grid = is_grid4(tok[3]) ? tok[3] : "";
+    } else if (n == 3) {
+        if (is_grid4(tok[2])) {
+            // Standard "CQ DL1ABC JO31"
+            raw_call = tok[1];
+            raw_grid = tok[2];
+        } else {
+            // Directed CQ without grid: "CQ DX DL1ABC" or "CQ EU TA2/W1AW"
+            raw_call = tok[2];
+        }
+    } else {
+        // "CQ DL1ABC"
+        raw_call = tok[1];
+    }
+
+    if (out_call && call_len > 0) strip_call(raw_call, out_call, call_len);
+    if (out_grid && grid_len > 0 && raw_grid[0]) {
+        strncpy(out_grid, raw_grid, grid_len - 1);
+        out_grid[grid_len - 1] = '\0';
+    }
+}
+
 // Determine the proper QSO reply step for an incoming message directed to us
-static bool classify_reply_step(const char* extra, bool r_prefix, QsoStep* next_step,
-                                bool* is_rpt_out, int8_t* rpt_val_out, bool* log_out,
-                                char* grid_out, size_t grid_len) {
+static bool classify_reply_step(const char* extra, bool r_prefix, QsoStep cur_step,
+                                QsoStep* next_step, bool* is_rpt_out, int8_t* rpt_val_out,
+                                bool* log_out, char* grid_out, size_t grid_len) {
     bool   has_r  = r_prefix;
     int8_t rpt    = 0;
     bool   is_rpt = is_snr_token(extra, &has_r, &rpt);
@@ -203,20 +274,42 @@ static bool classify_reply_step(const char* extra, bool r_prefix, QsoStep* next_
         *next_step = QsoStep::SEND_RRPT;
         return true;
     }
+    if (is_rst3_token(extra)) {
+        // Contest-style 599 / R 599 exchange
+        if (has_r) {
+            *next_step = QsoStep::SEND_RR73;
+            if (log_out) *log_out = true;
+        } else {
+            *next_step = QsoStep::SEND_RRPT;
+        }
+        return true;
+    }
     if (is_grid4(extra)) {
         if (grid_out && grid_len > 0) {
             strncpy(grid_out, extra, grid_len - 1);
             grid_out[grid_len - 1] = '\0';
         }
-        *next_step = QsoStep::SEND_RPT;
+        if (has_r) {
+            *next_step = QsoStep::SEND_RR73;
+            if (log_out) *log_out = true;
+        } else {
+            *next_step = QsoStep::SEND_RPT;
+        }
         return true;
     }
-    // Two-token call "<MY> <DX>" with no extra -> send signal report
+    // Two-token call "<MY> <DX>" with no extra (e.g. non-standard callsign reply)
     if (extra[0] == '\0') {
-        *next_step = QsoStep::SEND_RPT;
+        if (cur_step == QsoStep::SEND_RPT || cur_step == QsoStep::SEND_RRPT) {
+            *next_step = QsoStep::SEND_RR73;
+            if (log_out) *log_out = true;
+        } else {
+            *next_step = QsoStep::SEND_RPT;
+        }
         return true;
     }
-    return false;
+    // Fallback for any other direct message addressed to MYCALL so Auto-QSO never stalls
+    *next_step = (cur_step == QsoStep::REPLY_GRID) ? QsoStep::SEND_RRPT : QsoStep::SEND_RPT;
+    return true;
 }
 
 static int msg_priority(const Ft8DecodedMsg& m) {
@@ -232,16 +325,10 @@ static void extract_sender_call(const char* text, char* out_call, size_t out_len
     char tok[4][16];
     int n = split_tokens(text, tok);
     if (n < 2) return;
-    const char* sender = nullptr;
     if (strcmp(tok[0], "CQ") == 0) {
-        // "CQ CALL GRID" or "CQ POTA CALL GRID"
-        sender = (n >= 4) ? tok[2] : tok[1];
+        parse_cq_tokens(tok, n, out_call, out_len, nullptr, 0);
     } else {
-        sender = tok[1];
-    }
-    if (sender) {
-        strncpy(out_call, sender, out_len - 1);
-        out_call[out_len - 1] = '\0';
+        strip_call(tok[1], out_call, out_len);
     }
 }
 
@@ -254,17 +341,19 @@ static void handle_qso_auto_advance(const Ft8DecodedMsg& m) {
     if (n < 2) return;
 
     char mycall[12];
+    QsoStep cur_step;
     app_state_lock();
     strncpy(mycall, g_app.cfg.callsign, sizeof(mycall) - 1);
     mycall[sizeof(mycall) - 1] = '\0';
+    cur_step = g_app.qso_step;
     app_state_unlock();
 
-    // tok[0] must be addressed to MYCALL (ignoring < > brackets & /P suffix)
+    // tok[0] must be addressed to MYCALL (ignoring < > brackets & prefix/suffix)
     if (!calls_match(tok[0], mycall)) return;
 
     char their[12];
     strip_call(tok[1], their, sizeof(their));
-    if (!their[0]) return;
+    if (!their[0] || strcmp(their, "...") == 0) return;
 
     // Handle optional separate "R" token (e.g. "TA1ABC W1AW R FN31" -> extra="FN31", r_prefix=true)
     bool r_prefix = false;
@@ -282,36 +371,67 @@ static void handle_qso_auto_advance(const Ft8DecodedMsg& m) {
     bool    log_now   = false;
     char    new_grid[8] = {};
 
-    if (!classify_reply_step(extra, r_prefix, &next_step, &is_rpt, &rpt_val, &log_now, new_grid, sizeof(new_grid))) {
+    if (!classify_reply_step(extra, r_prefix, cur_step, &next_step, &is_rpt, &rpt_val,
+                             &log_now, new_grid, sizeof(new_grid))) {
         return;
     }
 
-    bool advanced = false;
+    bool advanced   = false;
+    bool do_log     = false;
+    char log_call[12] = {};
+    char log_grid[8]  = {};
+    int8_t log_rx = 0, log_tx = 0;
+
     app_state_lock();
-    bool matches_active = (g_app.qso_step == QsoStep::CALL_CQ ||
-                           g_app.qso_step == QsoStep::IDLE ||
-                           g_app.dx_call[0] == '\0' ||
-                           calls_match(g_app.dx_call, their));
-    if (matches_active) {
+    bool same_dx = (g_app.dx_call[0] != '\0' && calls_match(g_app.dx_call, their));
+    // Advance if:
+    //  - Reply is from our active/recent DX partner (even if we just finished sending RR73 & went IDLE), OR
+    //  - TX is armed and we are calling CQ or still waiting for an initial reply (REPLY_GRID / empty dx_call)
+    bool accept = same_dx ||
+                  (g_app.ft8_tx_enabled &&
+                   (g_app.qso_step == QsoStep::CALL_CQ ||
+                    g_app.qso_step == QsoStep::REPLY_GRID ||
+                    g_app.dx_call[0] == '\0'));
+
+    if (accept) {
+        if (!same_dx) {
+            g_app.qso_logged = false;
+            g_app.dx_grid[0] = '\0';
+        }
         strncpy(g_app.dx_call, their, sizeof(g_app.dx_call) - 1);
         g_app.dx_call[sizeof(g_app.dx_call) - 1] = '\0';
         if (new_grid[0]) {
             strncpy(g_app.dx_grid, new_grid, sizeof(g_app.dx_grid) - 1);
             g_app.dx_grid[sizeof(g_app.dx_grid) - 1] = '\0';
         }
-        g_app.dx_snr_rx       = m.snr;
+        g_app.dx_snr_rx = m.snr;
         if (is_rpt) g_app.dx_snr_tx = rpt_val;
-        g_app.cfg.ft8_tx_even = (m.slot_parity == 1);
-        g_app.ft8_tx_cycles   = 0;
-        g_app.qso_step        = next_step;
-        g_app.ft8_tx_enabled  = (next_step != QsoStep::IDLE);
-        g_app.ft8_selected_idx = 0; // Highlight calling station at top of priority list!
+
+        if (log_now && !g_app.qso_logged) {
+            g_app.qso_logged = true;
+            do_log = true;
+            strncpy(log_call, g_app.dx_call, sizeof(log_call) - 1);
+            strncpy(log_grid, g_app.dx_grid, sizeof(log_grid) - 1);
+            log_rx = g_app.dx_snr_rx;
+            log_tx = g_app.dx_snr_tx;
+        }
+
+        // Transmit in the OPPOSITE parity slot from the one we just decoded them in
+        g_app.cfg.ft8_tx_even  = (m.slot_parity == 1);
+        g_app.ft8_tx_cycles    = 0;
+        g_app.qso_step         = next_step;
+        g_app.ft8_tx_enabled   = (next_step != QsoStep::IDLE);
+        g_app.ft8_selected_idx = 0; // Highlight calling station at top of priority list
+        if (next_step == QsoStep::IDLE) {
+            g_app.dx_call[0] = '\0';
+        }
         advanced = true;
     }
     app_state_unlock();
 
     if (!advanced) return;
 
+    seed_callsign_hash(their);
     ft8_engine_build_tx_message();
 
     char toast[36];
@@ -322,10 +442,10 @@ static void handle_qso_auto_advance(const Ft8DecodedMsg& m) {
     }
     app_set_toast(toast, 2600);
 
-    if (log_now) {
+    if (do_log && log_call[0]) {
         const char* mode_str = m.is_ft4 ? "FT4" : "FT8";
-        storage_log_qso_adif(g_app.dx_call, g_app.dx_grid, g_app.radio_freq_hz,
-                             mode_str, g_app.dx_snr_rx, g_app.dx_snr_tx);
+        storage_log_qso_adif(log_call, log_grid, g_app.radio_freq_hz,
+                             mode_str, log_rx, log_tx);
     }
 }
 
@@ -385,9 +505,21 @@ static void run_ftx_decode(uint8_t slot_parity) {
     app_state_unlock();
 
     uint32_t utc_now = time_sync_utc_seconds();
-    bool is_ft4 = (s_mon_proto == FTX_PROTOCOL_FT4);
+    bool     is_ft4  = (s_mon_proto == FTX_PROTOCOL_FT4);
+    float    slot_s  = is_ft4 ? FT4_SLOT_TIME : FT8_SLOT_TIME;
+    bool     cleared_cycle = false;
 
     for (int i = 0; i < num_cands && seen_cnt < FT8_MAX_DECODED_MSGS; ++i) {
+        // Guard TX slot deadline: if armed for the next slot and we already crossed into it
+        // within 160 ms of the +0.48s TX start, stop decoding tail noise candidates immediately!
+        if (g_app.ft8_tx_enabled) {
+            uint8_t my_p  = g_app.cfg.ft8_tx_even ? 0 : 1;
+            uint8_t cur_p = time_sync_slot_parity_for(slot_s);
+            if (cur_p == my_p && time_sync_slot_elapsed_sec_for(slot_s) >= 0.32f) {
+                break;
+            }
+        }
+
         const ftx_candidate_t* cand = &candidates[i];
         ftx_message_t message;
         ftx_decode_status_t status;
@@ -406,6 +538,16 @@ static void run_ftx_decode(uint8_t slot_parity) {
         ftx_message_offsets_t offsets;
         if (ftx_message_decode(&message, &s_hash_if, text, &offsets) != FTX_MESSAGE_RC_OK) {
             continue;
+        }
+
+        // Auto-clear previous cycle's decoded list seamlessly on the first fresh decode
+        if (!cleared_cycle) {
+            app_state_lock();
+            g_app.ft8_msg_count    = 0;
+            g_app.ft8_msg_head     = 0;
+            g_app.ft8_selected_idx = 0;
+            app_state_unlock();
+            cleared_cycle = true;
         }
 
         float freq_hz = (s_mon.min_bin + cand->freq_offset + (float)cand->freq_sub / s_mon.wf.freq_osr) / s_mon.symbol_period;
@@ -439,6 +581,15 @@ static void run_ftx_decode(uint8_t slot_parity) {
         push_decoded_msg(m);
 
         if ((i & 3) == 3) vTaskDelay(1);
+    }
+
+    // If this RX cycle had 0 decodes, still clear previous cycle's stale list!
+    if (!cleared_cycle) {
+        app_state_lock();
+        g_app.ft8_msg_count    = 0;
+        g_app.ft8_msg_head     = 0;
+        g_app.ft8_selected_idx = 0;
+        app_state_unlock();
     }
 
     // Update Auto-DT median offset for GPS-free clock synchronization
@@ -548,11 +699,17 @@ static void run_ftx_tx(bool is_ft4) {
     g_app.ft8_tx_symbol = 0;
     g_app.ft8_tx_cycles++;
     if (g_app.qso_step == QsoStep::SEND_73) {
-        g_app.qso_step = QsoStep::IDLE;
+        g_app.qso_step       = QsoStep::IDLE;
+        g_app.ft8_tx_enabled = false;
+        g_app.dx_call[0]     = '\0';
+    } else if (g_app.qso_step == QsoStep::SEND_RR73) {
+        // Standard WSJT-X behavior: stop TX after sending RR73 once; keep dx_call so if DX
+        // missed our RR73 and repeats R-xx, Auto-QSO will automatically re-send RR73!
+        g_app.qso_step       = QsoStep::IDLE;
         g_app.ft8_tx_enabled = false;
     } else if (g_app.ft8_tx_cycles >= 6) {
         g_app.ft8_tx_enabled = false;
-        g_app.qso_step = QsoStep::IDLE;
+        g_app.qso_step       = QsoStep::IDLE;
     }
     g_app.ui_dirty = true;
     app_state_unlock();
@@ -609,7 +766,8 @@ static void ftx_task(void* arg) {
         }
 
         uint8_t my_parity = g_app.cfg.ft8_tx_even ? 0 : 1;
-        if (g_app.ft8_tx_enabled && !tx_done_this && slot_parity == my_parity && elapsed < 1.0f) {
+        float   tx_win_s  = is_ft4 ? 1.2f : 2.0f;
+        if (g_app.ft8_tx_enabled && !tx_done_this && slot_parity == my_parity && elapsed < tx_win_s) {
             tx_done_this = true;
             run_ftx_tx(is_ft4);
             s_ring_tail = s_ring_head;
@@ -656,6 +814,7 @@ bool ft8_engine_init() {
                                     : FTX_PROTOCOL_FT8;
     if (!init_monitor_for_proto(init_proto)) return false;
 
+    seed_callsign_hash(g_app.cfg.callsign);
     ft8_engine_build_tx_message();
     xTaskCreatePinnedToCore(ftx_task, "ftx_dsp", 8192, nullptr, 2, nullptr, 0);
     return true;
@@ -738,13 +897,19 @@ void ft8_engine_build_tx_message() {
             break;
     }
     g_app.ui_dirty = true;
+    char my_copy[12], dx_copy[12];
+    strncpy(my_copy, my, sizeof(my_copy) - 1); my_copy[sizeof(my_copy) - 1] = '\0';
+    strncpy(dx_copy, dx, sizeof(dx_copy) - 1); dx_copy[sizeof(dx_copy) - 1] = '\0';
     app_state_unlock();
+    seed_callsign_hash(my_copy);
+    if (dx_copy[0]) seed_callsign_hash(dx_copy);
 }
 
 void ft8_engine_start_cq() {
     app_state_lock();
     g_app.dx_call[0]     = '\0';
     g_app.dx_grid[0]     = '\0';
+    g_app.qso_logged     = false;
     g_app.qso_step       = QsoStep::CALL_CQ;
     g_app.ft8_tx_cycles  = 0;
     g_app.swr_tripped    = false;
@@ -822,10 +987,7 @@ void ft8_engine_reply_selected() {
     bool log_now   = false;
 
     if (strcmp(tok[0], "CQ") == 0) {
-        const char* raw_their = (n >= 4) ? tok[2] : tok[1];
-        const char* raw_grid  = (n >= 4) ? tok[3] : ((n >= 3) ? tok[2] : "");
-        strip_call(raw_their, their, sizeof(their));
-        if (is_grid4(raw_grid)) strncpy(grid, raw_grid, sizeof(grid) - 1);
+        parse_cq_tokens(tok, n, their, sizeof(their), grid, sizeof(grid));
         step = QsoStep::REPLY_GRID;
     } else if (calls_match(tok[0], mycall)) {
         // Replying directly to a station calling or sending a report to US!
@@ -834,7 +996,8 @@ void ft8_engine_reply_selected() {
         const char* extra = "";
         if (n >= 4 && strcmp(tok[2], "R") == 0) { r_prefix = true; extra = tok[3]; }
         else if (n >= 3) { extra = tok[2]; }
-        if (!classify_reply_step(extra, r_prefix, &step, &is_rpt, &rpt_val, &log_now, grid, sizeof(grid))) {
+        if (!classify_reply_step(extra, r_prefix, g_app.qso_step, &step, &is_rpt, &rpt_val,
+                                 &log_now, grid, sizeof(grid))) {
             step = QsoStep::SEND_RPT;
         }
     } else {
@@ -842,9 +1005,14 @@ void ft8_engine_reply_selected() {
         if (n >= 3 && is_grid4(tok[2])) strncpy(grid, tok[2], sizeof(grid) - 1);
         step = QsoStep::REPLY_GRID;
     }
-    if (!their[0]) return;
+    if (!their[0] || strcmp(their, "...") == 0) return;
 
+    bool do_log = false;
     app_state_lock();
+    bool same_dx = (g_app.dx_call[0] != '\0' && calls_match(g_app.dx_call, their));
+    if (!same_dx || step == QsoStep::REPLY_GRID) {
+        g_app.qso_logged = false;
+    }
     strncpy(g_app.dx_call, their, sizeof(g_app.dx_call) - 1);
     g_app.dx_call[sizeof(g_app.dx_call) - 1] = '\0';
     if (grid[0]) {
@@ -860,17 +1028,23 @@ void ft8_engine_reply_selected() {
     g_app.ft8_tx_cycles   = 0;
     g_app.swr_tripped     = false;
     g_app.ft8_tx_enabled  = (step != QsoStep::IDLE);
+    if (log_now && !g_app.qso_logged) {
+        g_app.qso_logged = true;
+        do_log = true;
+    }
     app_state_unlock();
 
     ft8_engine_build_tx_message();
-    if (log_now) {
+    if (do_log) {
         storage_log_qso_adif(g_app.dx_call, g_app.dx_grid, g_app.radio_freq_hz,
                              sel.is_ft4 ? "FT4" : "FT8", g_app.dx_snr_rx, g_app.dx_snr_tx);
     }
 
     char toast[36];
-    snprintf(toast, sizeof(toast), "TX(%c): %.26s",
-             g_app.cfg.ft8_tx_even ? 'E' : 'O', g_app.ft8_tx_msg);
+    snprintf(toast, sizeof(toast), "TX(%c%s): %.23s",
+             g_app.cfg.ft8_tx_even ? 'E' : 'O',
+             g_app.cfg.ft8_auto_seq ? ",A" : ",M",
+             g_app.ft8_tx_msg);
     app_set_toast(toast, 2400);
 }
 
@@ -885,8 +1059,9 @@ void ft8_engine_toggle_tx() {
 void ft8_engine_stop_tx() {
     app_state_lock();
     g_app.ft8_tx_enabled = false;
-    g_app.qso_step = QsoStep::IDLE;
-    g_app.ui_dirty = true;
+    g_app.qso_step       = QsoStep::IDLE;
+    g_app.dx_call[0]     = '\0';
+    g_app.ui_dirty       = true;
     app_state_unlock();
     if (g_app.ft8_tx_active || g_app.radio_tx) {
         qmx_cat_tone_off_and_rx();

@@ -11,6 +11,49 @@ static constexpr int64_t kDayUs     = 86400LL * 1000000LL;
 static constexpr int64_t kSlot15Us  = 15LL * 1000000LL;
 static constexpr int64_t kSlot120Us = 120LL * 1000000LL;
 
+// UTC Calendar Date state (auto-increments if UTC clock crosses 23:59:59 -> 00:00:00)
+static int      s_date_y        = 0;
+static int      s_date_m        = 0;
+static int      s_date_d        = 0;
+static bool     s_date_valid    = false;
+static int64_t  s_date_day_base = 0;
+
+static bool is_leap_year(int y) {
+    return ((y % 4 == 0) && (y % 100 != 0)) || (y % 400 == 0);
+}
+
+static int days_in_month(int y, int m) {
+    static const int kDim[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (m < 1 || m > 12) return 30;
+    if (m == 2 && is_leap_year(y)) return 29;
+    return kDim[m - 1];
+}
+
+static bool is_valid_ymd(int y, int m, int d) {
+    return (y >= 2020 && y <= 2099 && m >= 1 && m <= 12 && d >= 1 && d <= days_in_month(y, m));
+}
+
+static void add_days_ymd(int* y, int* m, int* d, int delta_days) {
+    while (delta_days > 0) {
+        (*d)++;
+        if (*d > days_in_month(*y, *m)) {
+            *d = 1;
+            (*m)++;
+            if (*m > 12) {
+                *m = 1;
+                (*y)++;
+            }
+        }
+        delta_days--;
+    }
+}
+
+static int64_t utc_day_number() {
+    int64_t t = esp_timer_get_time() + s_offset_us;
+    if (t >= 0) return t / kDayUs;
+    return -(((-t) + kDayUs - 1) / kDayUs);
+}
+
 static int64_t now_utc_us() {
     int64_t t = esp_timer_get_time() + s_offset_us;
     t %= kDayUs;
@@ -38,6 +81,9 @@ void time_sync_set_utc(int hh, int mm, int ss, int ms, bool from_qmx) {
     int64_t target_us = ((int64_t)hh * 3600LL + (int64_t)mm * 60LL + (int64_t)ss) * 1000000LL
                         + (int64_t)ms * 1000LL;
     s_offset_us = target_us - esp_timer_get_time();
+    if (s_date_valid) {
+        s_date_day_base = utc_day_number();
+    }
 
     app_state_lock();
     g_app.time_synced   = true;
@@ -129,4 +175,57 @@ void time_sync_format_hms(char* buf, size_t len) {
     int hh, mm, ss, ms;
     time_sync_get_hms(&hh, &mm, &ss, &ms);
     snprintf(buf, len, "%02d:%02d:%02d", hh, mm, ss);
+}
+
+bool time_sync_set_date(int year, int month, int day, bool from_qmx) {
+    if (!is_valid_ymd(year, month, day)) return false;
+
+    app_state_lock();
+    s_date_y        = year;
+    s_date_m        = month;
+    s_date_d        = day;
+    s_date_valid    = true;
+    s_date_day_base = utc_day_number();
+    snprintf(g_app.cfg.qso_date, sizeof(g_app.cfg.qso_date), "%04d%02d%02d", year, month, day);
+    g_app.date_synced   = true;
+    g_app.date_from_qmx = from_qmx;
+    g_app.ui_dirty      = true;
+    app_state_unlock();
+    return true;
+}
+
+bool time_sync_set_date_str(const char* yyyymmdd, bool from_qmx) {
+    if (!yyyymmdd) return false;
+    for (int i = 0; i < 8; ++i) {
+        if (yyyymmdd[i] < '0' || yyyymmdd[i] > '9') return false;
+    }
+    int y = (yyyymmdd[0] - '0') * 1000 + (yyyymmdd[1] - '0') * 100 +
+            (yyyymmdd[2] - '0') * 10   + (yyyymmdd[3] - '0');
+    int m = (yyyymmdd[4] - '0') * 10   + (yyyymmdd[5] - '0');
+    int d = (yyyymmdd[6] - '0') * 10   + (yyyymmdd[7] - '0');
+    return time_sync_set_date(y, m, d, from_qmx);
+}
+
+bool time_sync_get_date(int* year, int* month, int* day) {
+    if (!s_date_valid) return false;
+    int y = s_date_y, m = s_date_m, d = s_date_d;
+    int64_t delta = utc_day_number() - s_date_day_base;
+    if (delta > 0 && delta < 366) {
+        add_days_ymd(&y, &m, &d, (int)delta);
+    }
+    if (year)  *year  = y;
+    if (month) *month = m;
+    if (day)   *day   = d;
+    return true;
+}
+
+bool time_sync_format_date(char* buf, size_t len) {
+    if (!buf || len < 9) return false;
+    int y, m, d;
+    if (!time_sync_get_date(&y, &m, &d)) {
+        buf[0] = '\0';
+        return false;
+    }
+    snprintf(buf, len, "%04d%02d%02d", y, m, d);
+    return true;
 }

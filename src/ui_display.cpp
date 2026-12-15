@@ -218,6 +218,51 @@ static void draw_top_bar() {
 static void draw_waterfall() {
     if (!s_wf_pixels) return;
 
+    const bool tx_now = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active);
+    if (tx_now) {
+        // Drain any leftover rows without scrolling and show clean TX-disabled waterfall pane
+        uint8_t dummy[SCREEN_W];
+        while (audio_dsp_pop_waterfall_row(dummy)) {}
+
+        s_wf_spr.fillSprite(0x1000); // Very dark muted red-black
+        s_wf_spr.drawFastHLine(0, 0, SCREEN_W, 0x6000);
+        s_wf_spr.drawFastHLine(0, UI_WF_H - 1, SCREEN_W, COL_BORDER);
+
+        OpMode mode = g_app.cfg.mode;
+        if (is_ftx_mode(mode) || mode == OpMode::WSPR) {
+            uint16_t hz = (mode == OpMode::WSPR) ? g_app.cfg.wspr_tx_hz : g_app.cfg.ft8_tx_hz;
+            int tx_x = ft8_hz_to_x((float)hz);
+            s_wf_spr.fillTriangle(tx_x - 3, 1, tx_x + 3, 1, tx_x, 5, COL_RED);
+            s_wf_spr.drawFastVLine(tx_x, 5, UI_WF_H - 6, 0x8000);
+        }
+
+        s_wf_spr.setTextSize(1);
+        s_wf_spr.setTextDatum(MC_DATUM);
+        s_wf_spr.setTextColor(COL_RED, 0x1000);
+        s_wf_spr.drawString("TX ACTIVE  -  WATERFALL PAUSED", SCREEN_W / 2, 18);
+
+        char info[40];
+        uint16_t swr = g_app.swr_x100;
+        if (is_ftx_mode(mode)) {
+            if (swr >= 100) {
+                snprintf(info, sizeof(info), "Tone:%uHz   SWR:%u.%02u:1",
+                         (unsigned)g_app.cfg.ft8_tx_hz, (unsigned)(swr / 100), (unsigned)(swr % 100));
+            } else {
+                snprintf(info, sizeof(info), "Tone:%uHz   Direct FSK TX", (unsigned)g_app.cfg.ft8_tx_hz);
+            }
+        } else if (mode == OpMode::WSPR) {
+            snprintf(info, sizeof(info), "WSPR %uHz  %udBm", (unsigned)g_app.cfg.wspr_tx_hz, (unsigned)g_app.cfg.wspr_power_dbm);
+        } else {
+            snprintf(info, sizeof(info), "CW Keying  %u WPM", (unsigned)g_app.cfg.cw_wpm);
+        }
+        s_wf_spr.setTextColor(COL_ORANGE, 0x1000);
+        s_wf_spr.drawString(info, SCREEN_W / 2, 33);
+        s_wf_spr.setTextDatum(TL_DATUM);
+
+        s_wf_spr.pushSprite(0, UI_WF_Y);
+        return;
+    }
+
     uint8_t row[SCREEN_W];
     int rows_popped = 0;
     while (rows_popped < 3 && audio_dsp_pop_waterfall_row(row)) {
@@ -542,16 +587,18 @@ static void draw_bottom_bar() {
             s_bar_spr.drawString(buf, 3, 4);
         } else if (g_app.ft8_tx_enabled) {
             char buf[44];
-            snprintf(buf, sizeof(buf), "%c %uHz: %.26s",
+            snprintf(buf, sizeof(buf), "%c%c %u: %.26s",
                      g_app.cfg.ft8_tx_even ? 'E' : 'O',
+                     g_app.cfg.ft8_auto_seq ? 'A' : 'M',
                      (unsigned)g_app.cfg.ft8_tx_hz, g_app.ft8_tx_msg);
             s_bar_spr.setTextColor(COL_ORANGE, COL_BOTBAR);
             s_bar_spr.drawString(buf, 3, 4);
         } else {
             char buf[44];
-            snprintf(buf, sizeof(buf), "%uHz [T]CQ [F]Clr [A]DT [Q]Mod [L]Log",
-                     (unsigned)g_app.cfg.ft8_tx_hz);
-            s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+            snprintf(buf, sizeof(buf), "%uHz %s [T]CQ [F]Clr [A]DT [L]Log",
+                     (unsigned)g_app.cfg.ft8_tx_hz,
+                     g_app.cfg.ft8_auto_seq ? "AUTO" : "MAN ");
+            s_bar_spr.setTextColor(g_app.cfg.ft8_auto_seq ? COL_DIM : COL_ORANGE, COL_BOTBAR);
             s_bar_spr.drawString(buf, 2, 4);
         }
     } else if (g_app.cfg.mode == OpMode::WSPR) {
@@ -592,7 +639,9 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawFastHLine(ox + 4, oy + 15, ow - 8, COL_BORDER);
 
         const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
-        char items[19][34];
+        char dstr[10] = {};
+        bool has_dt = time_sync_format_date(dstr, sizeof(dstr));
+        char items[20][34];
         snprintf(items[0],  34, "Callsign : %s", g_app.cfg.callsign);
         snprintf(items[1],  34, "Grid     : %s", g_app.cfg.grid);
         snprintf(items[2],  34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
@@ -609,17 +658,20 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         }
         snprintf(items[8],  34, "RX Audio : %s (Spk/3.5mm)", g_app.cfg.rx_audio_mon ? "ON" : "OFF");
         snprintf(items[9],  34, "Spk Vol  : %u%% (RX/Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
-        snprintf(items[10], 34, "Sync QMX+ GPS Time (TM;)");
+        snprintf(items[10], 34, "Sync QMX+ GPS (TM/GP;)");
         snprintf(items[11], 34, "Auto-DT Clock Sync");
         snprintf(items[12], 34, "Set UTC Time Manually");
-        snprintf(items[13], 34, "Log CW QSO (-> SD ADIF)");
-        snprintf(items[14], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
-        snprintf(items[15], 34, "CW Macros (1-4)");
-        snprintf(items[16], 34, "USB Host Diagnostics");
-        snprintf(items[17], 34, "Keybindings Help");
-        snprintf(items[18], 34, "Close Menu");
+        snprintf(items[13], 34, "UTC Date : %s%s",
+                 has_dt ? dstr : (g_app.cfg.qso_date[0] ? g_app.cfg.qso_date : "Not Set"),
+                 g_app.date_from_qmx ? " GPS" : (g_app.date_synced ? " OK" : ""));
+        snprintf(items[14], 34, "Log CW QSO (-> SD ADIF)");
+        snprintf(items[15], 34, "View QSO Log (%lu)", (unsigned long)g_app.qso_logged_count);
+        snprintf(items[16], 34, "CW Macros (1-4)");
+        snprintf(items[17], 34, "USB Host Diagnostics");
+        snprintf(items[18], 34, "Keybindings Help");
+        snprintf(items[19], 34, "Close Menu");
 
-        const int total = 19;
+        const int total = 20;
         int cur = g_app.menu_cursor;
         if (cur < 0) cur = 0;
         if (cur >= total) cur = total - 1;
@@ -667,25 +719,42 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
     }
     else if (g_app.overlay == UiOverlay::EDIT_CALLSIGN ||
              g_app.overlay == UiOverlay::EDIT_GRID ||
-             g_app.overlay == UiOverlay::EDIT_TIME) {
-        const char* title = (g_app.overlay == UiOverlay::EDIT_CALLSIGN) ? "EDIT CALLSIGN (e.g. TA1ABC)" :
-                            (g_app.overlay == UiOverlay::EDIT_GRID)     ? "EDIT GRID SQUARE (4 chars)" :
-                                                                          "SET UTC TIME (HHMMSS)";
-        d.setTextColor(COL_CYAN, 0x0861);
-        d.drawString(title, ox + 8, oy + 8);
-        d.drawFastHLine(ox + 4, oy + 20, ow - 8, COL_BORDER);
+             g_app.overlay == UiOverlay::EDIT_TIME ||
+             g_app.overlay == UiOverlay::EDIT_DATE ||
+             g_app.overlay == UiOverlay::PROMPT_QSO_DATE) {
+        const char* title = (g_app.overlay == UiOverlay::EDIT_CALLSIGN)   ? "EDIT CALLSIGN (e.g. TA1ABC)" :
+                            (g_app.overlay == UiOverlay::EDIT_GRID)       ? "EDIT GRID SQUARE (4 chars)" :
+                            (g_app.overlay == UiOverlay::EDIT_TIME)       ? "SET UTC TIME (HHMMSS)" :
+                            (g_app.overlay == UiOverlay::EDIT_DATE)       ? "SET UTC DATE (YYYYMMDD)" :
+                                                                            "QSO DATE (YYYYMMDD) -> ADIF";
+        d.setTextColor(g_app.overlay == UiOverlay::PROMPT_QSO_DATE ? COL_YELLOW : COL_CYAN, 0x0861);
+        d.drawString(title, ox + 8, oy + 6);
+        d.drawFastHLine(ox + 4, oy + 17, ow - 8, COL_BORDER);
 
-        d.fillRect(ox + 16, oy + 34, ow - 32, 22, COL_BG);
-        d.drawRect(ox + 16, oy + 34, ow - 32, 22, COL_YELLOW);
+        if (g_app.overlay == UiOverlay::PROMPT_QSO_DATE && g_app.pending_qso.valid) {
+            char qinfo[38];
+            snprintf(qinfo, sizeof(qinfo), "Log: %s (%s) %.4sZ",
+                     g_app.pending_qso.dx_call, g_app.pending_qso.mode_str, g_app.pending_qso.time_on);
+            d.setTextColor(COL_GREEN, 0x0861);
+            d.drawString(qinfo, ox + 10, oy + 21);
+        }
+
+        int box_y = (g_app.overlay == UiOverlay::PROMPT_QSO_DATE) ? (oy + 35) : (oy + 34);
+        d.fillRect(ox + 16, box_y, ow - 32, 22, COL_BG);
+        d.drawRect(ox + 16, box_y, ow - 32, 22, COL_YELLOW);
         d.setTextSize(2);
         d.setTextColor(COL_YELLOW, COL_BG);
         char show[28];
         snprintf(show, sizeof(show), "%s_", g_app.edit_buf);
-        d.drawString(show, ox + 22, oy + 38);
+        d.drawString(show, ox + 22, box_y + 4);
 
         d.setTextSize(1);
         d.setTextColor(COL_DIM, 0x0861);
-        d.drawString("[Enter] Save   [Esc/`] Cancel", ox + 22, oy + 76);
+        if (g_app.overlay == UiOverlay::PROMPT_QSO_DATE) {
+            d.drawString("[ENT] Save ADIF   [`] Skip Date", ox + 14, oy + 78);
+        } else {
+            d.drawString("[Enter] Save   [Esc/`] Cancel", ox + 22, oy + 78);
+        }
     }
     else if (g_app.overlay == UiOverlay::CW_LOG_QSO) {
         d.setTextColor(COL_CYAN, 0x0861);
@@ -735,9 +804,14 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
                 bool sel = (idx == cur);
                 if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG);
                 const auto& e = s_log_entries[idx];
-                char row[38];
-                snprintf(row, sizeof(row), "%-8s %-3s %-6s %s %.4s",
-                         e.call, e.mode, e.freq_mhz, e.rst_sent, e.time_on);
+                char row[40];
+                if (strlen(e.qso_date) == 8) {
+                    snprintf(row, sizeof(row), "%-7s %-3s %-6s %.2s/%.2s %.4s",
+                             e.call, e.mode, e.freq_mhz, e.qso_date + 4, e.qso_date + 6, e.time_on);
+                } else {
+                    snprintf(row, sizeof(row), "%-8s %-3s %-6s %s %.4s",
+                             e.call, e.mode, e.freq_mhz, e.rst_sent, e.time_on);
+                }
                 d.setTextColor(sel ? COL_YELLOW : COL_GREEN, sel ? COL_SEL_BG : 0x0861);
                 d.drawString(row, ox + 6, y + 1);
             }

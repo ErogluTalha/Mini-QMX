@@ -161,6 +161,23 @@ static void commit_edit_overlay() {
         } else {
             app_set_toast("Invalid HHMMSS!", 2000);
         }
+    } else if (ov == UiOverlay::EDIT_DATE || ov == UiOverlay::PROMPT_QSO_DATE) {
+        if (strlen(buf) == 8 && time_sync_set_date_str(buf, false)) {
+            storage_save_config(&g_app.cfg);
+            g_app.overlay  = UiOverlay::NONE;
+            g_app.ui_dirty = true;
+            if (ov == UiOverlay::PROMPT_QSO_DATE) {
+                storage_flush_pending_qso(true);
+            } else {
+                char dt[28];
+                snprintf(dt, sizeof(dt), "UTC Date: %s", buf);
+                app_set_toast(dt, 2000);
+            }
+            return;
+        } else {
+            app_set_toast("Invalid YYYYMMDD!", 2000);
+            return; // Keep overlay open so user can fix the typo
+        }
     }
     g_app.overlay  = UiOverlay::NONE;
     g_app.ui_dirty = true;
@@ -245,23 +262,31 @@ static void handle_menu_select() {
             open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
             break;
         }
-        case 13:
+        case 13: {
+            char dbuf[10] = {};
+            if (!time_sync_format_date(dbuf, sizeof(dbuf))) {
+                strncpy(dbuf, g_app.cfg.qso_date, sizeof(dbuf) - 1);
+            }
+            open_edit_overlay(UiOverlay::EDIT_DATE, dbuf);
+            break;
+        }
+        case 14:
             open_cw_log_overlay();
             break;
-        case 14:
+        case 15:
             open_view_log_overlay();
             break;
-        case 15:
+        case 16:
             g_app.overlay     = UiOverlay::CW_MACROS;
             g_app.menu_cursor = 0;
             break;
-        case 16:
+        case 17:
             g_app.overlay = UiOverlay::USB_DIAG;
             break;
-        case 17:
+        case 18:
             g_app.overlay = UiOverlay::HELP;
             break;
-        case 18:
+        case 19:
         default:
             g_app.overlay = UiOverlay::NONE;
             break;
@@ -282,9 +307,9 @@ static void handle_cw_log_input(const Keyboard_Class::KeysState& st, char first_
     }
     if (st.enter) {
         if (strlen(g_app.cw_log_call) >= 3) {
+            g_app.overlay = UiOverlay::NONE;
             storage_log_qso_adif(g_app.cw_log_call, "", g_app.radio_freq_hz,
                                  "CW", g_app.cw_log_rst_s, g_app.cw_log_rst_r);
-            g_app.overlay = UiOverlay::NONE;
         } else {
             app_set_toast("Enter DX Callsign!", 1600);
         }
@@ -340,8 +365,12 @@ static void handle_keyboard() {
     // --- Modal Overlay Input Handling ---
     if (g_app.overlay != UiOverlay::NONE) {
         if (is_esc) {
+            bool was_qso_date = (g_app.overlay == UiOverlay::PROMPT_QSO_DATE);
             g_app.overlay  = UiOverlay::NONE;
             g_app.ui_dirty = true;
+            if (was_qso_date) {
+                storage_flush_pending_qso(false); // Still log QSO even if date skipped
+            }
             return;
         }
 
@@ -360,7 +389,9 @@ static void handle_keyboard() {
 
         if (g_app.overlay == UiOverlay::EDIT_CALLSIGN ||
             g_app.overlay == UiOverlay::EDIT_GRID ||
-            g_app.overlay == UiOverlay::EDIT_TIME) {
+            g_app.overlay == UiOverlay::EDIT_TIME ||
+            g_app.overlay == UiOverlay::EDIT_DATE ||
+            g_app.overlay == UiOverlay::PROMPT_QSO_DATE) {
             if (st.enter) {
                 commit_edit_overlay();
                 return;
@@ -373,6 +404,12 @@ static void handle_keyboard() {
             for (char c : st.word) {
                 if (g_app.overlay == UiOverlay::EDIT_TIME) {
                     if (isdigit((unsigned char)c) && g_app.edit_len < 6) {
+                        g_app.edit_buf[g_app.edit_len++] = c;
+                        g_app.edit_buf[g_app.edit_len]   = '\0';
+                    }
+                } else if (g_app.overlay == UiOverlay::EDIT_DATE ||
+                           g_app.overlay == UiOverlay::PROMPT_QSO_DATE) {
+                    if (isdigit((unsigned char)c) && g_app.edit_len < 8) {
                         g_app.edit_buf[g_app.edit_len++] = c;
                         g_app.edit_buf[g_app.edit_len]   = '\0';
                     }

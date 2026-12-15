@@ -107,6 +107,7 @@ void storage_init() {
 void storage_load_config(StationConfig* cfg) {
     strcpy(cfg->callsign, "TA1QMX");
     strcpy(cfg->grid, "KN41");
+    cfg->qso_date[0]    = '\0';
     cfg->band_idx       = kDefaultBandIdx;
     cfg->mode           = OpMode::FT8;
     cfg->ft8_tx_hz      = 1500;
@@ -126,10 +127,13 @@ void storage_load_config(StationConfig* cfg) {
 
     String call = s_prefs.getString("call", "TA1QMX");
     String grid = s_prefs.getString("grid", "KN41");
+    String dt   = s_prefs.getString("date", "");
     strncpy(cfg->callsign, call.c_str(), sizeof(cfg->callsign) - 1);
     cfg->callsign[sizeof(cfg->callsign) - 1] = '\0';
     strncpy(cfg->grid, grid.c_str(), sizeof(cfg->grid) - 1);
     cfg->grid[sizeof(cfg->grid) - 1] = '\0';
+    strncpy(cfg->qso_date, dt.c_str(), sizeof(cfg->qso_date) - 1);
+    cfg->qso_date[sizeof(cfg->qso_date) - 1] = '\0';
 
     uint8_t b = s_prefs.getUChar("band", kDefaultBandIdx);
     cfg->band_idx = (b < kNumBands) ? b : kDefaultBandIdx;
@@ -171,6 +175,7 @@ void storage_save_config(const StationConfig* cfg) {
     if (!s_prefs.begin(kNvsNamespace, false)) return;
     s_prefs.putString("call", cfg->callsign);
     s_prefs.putString("grid", cfg->grid);
+    s_prefs.putString("date", cfg->qso_date);
     s_prefs.putUChar("band", cfg->band_idx);
     s_prefs.putUChar("mode", (uint8_t)cfg->mode);
     s_prefs.putUShort("ft8hz", cfg->ft8_tx_hz);
@@ -220,16 +225,10 @@ bool storage_is_worked_b4(const char* call, uint8_t band_idx) {
     return false;
 }
 
-bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
-                          uint32_t freq_hz, const char* mode_str,
-                          const char* rst_sent, const char* rst_rcvd) {
-    if (!dx_call || !dx_call[0]) return false;
-
-    g_app.qso_logged_count++;
-    uint8_t b = freq_mhz_to_band((double)freq_hz / 1e6);
-    if (b == 0xFF) b = g_app.cfg.band_idx;
-    storage_mark_worked(dx_call, b);
-
+static bool write_adif_record_to_sd(const char* dx_call, const char* dx_grid,
+                                    uint32_t freq_hz, const char* mode_str,
+                                    const char* rst_sent, const char* rst_rcvd,
+                                    const char* qso_date, const char* time_on) {
     if (!g_app.sd_mounted) {
         app_set_toast("QSO Saved (RAM, No SD)", 2200);
         return false;
@@ -249,22 +248,23 @@ bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
         f.println("<EOH>");
     }
 
-    int hh, mm, ss, ms;
-    time_sync_get_hms(&hh, &mm, &ss, &ms);
-    char time_on[8];
-    snprintf(time_on, sizeof(time_on), "%02d%02d%02d", hh, mm, ss);
-
     char freq_mhz[16];
     snprintf(freq_mhz, sizeof(freq_mhz), "%.6f", (double)freq_hz / 1e6);
 
     const char* grid_s = dx_grid ? dx_grid : "";
     const char* rs     = rst_sent ? rst_sent : "599";
     const char* rr     = rst_rcvd ? rst_rcvd : "599";
+    const char* t_on   = (time_on && time_on[0]) ? time_on : "000000";
 
-    char line[256];
+    char date_field[24] = {};
+    if (qso_date && strlen(qso_date) == 8) {
+        snprintf(date_field, sizeof(date_field), "<QSO_DATE:8>%s ", qso_date);
+    }
+
+    char line[288];
     snprintf(line, sizeof(line),
              "<CALL:%u>%s <GRIDSQUARE:%u>%s <FREQ:%u>%s <MODE:%u>%s "
-             "<RST_SENT:%u>%s <RST_RCVD:%u>%s <TIME_ON:6>%s "
+             "<RST_SENT:%u>%s <RST_RCVD:%u>%s %s<TIME_ON:6>%s "
              "<STATION_CALLSIGN:%u>%s <MY_GRIDSQUARE:%u>%s <EOR>",
              (unsigned)strlen(dx_call), dx_call,
              (unsigned)strlen(grid_s), grid_s,
@@ -272,7 +272,8 @@ bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
              (unsigned)strlen(mode_str), mode_str,
              (unsigned)strlen(rs), rs,
              (unsigned)strlen(rr), rr,
-             time_on,
+             date_field,
+             t_on,
              (unsigned)strlen(g_app.cfg.callsign), g_app.cfg.callsign,
              (unsigned)strlen(g_app.cfg.grid), g_app.cfg.grid);
 
@@ -280,8 +281,83 @@ bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
     f.close();
 
     char toast[36];
-    snprintf(toast, sizeof(toast), "Logged %s (%s) -> SD!", dx_call, mode_str);
+    if (qso_date && strlen(qso_date) == 8) {
+        snprintf(toast, sizeof(toast), "Log %s %s ->SD", dx_call, qso_date);
+    } else {
+        snprintf(toast, sizeof(toast), "Logged %s (%s) -> SD!", dx_call, mode_str);
+    }
     app_set_toast(toast, 2500);
+    return true;
+}
+
+bool storage_flush_pending_qso(bool use_date) {
+    PendingQsoLog p = {};
+    app_state_lock();
+    if (!g_app.pending_qso.valid) {
+        app_state_unlock();
+        return false;
+    }
+    p = g_app.pending_qso;
+    g_app.pending_qso.valid = false;
+    app_state_unlock();
+
+    char dstr[10] = {};
+    if (use_date) {
+        if (!time_sync_format_date(dstr, sizeof(dstr))) {
+            strncpy(dstr, g_app.cfg.qso_date, sizeof(dstr) - 1);
+            dstr[sizeof(dstr) - 1] = '\0';
+        }
+    }
+    return write_adif_record_to_sd(p.dx_call, p.dx_grid, p.freq_hz, p.mode_str,
+                                   p.rst_sent, p.rst_rcvd, dstr, p.time_on);
+}
+
+bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
+                          uint32_t freq_hz, const char* mode_str,
+                          const char* rst_sent, const char* rst_rcvd) {
+    if (!dx_call || !dx_call[0]) return false;
+
+    g_app.qso_logged_count++;
+    uint8_t b = freq_mhz_to_band((double)freq_hz / 1e6);
+    if (b == 0xFF) b = g_app.cfg.band_idx;
+    storage_mark_worked(dx_call, b);
+
+    int hh, mm, ss, ms;
+    time_sync_get_hms(&hh, &mm, &ss, &ms);
+    char time_on[8];
+    snprintf(time_on, sizeof(time_on), "%02d%02d%02d", hh, mm, ss);
+
+    char dstr[10] = {};
+    if (g_app.date_synced && time_sync_format_date(dstr, sizeof(dstr))) {
+        return write_adif_record_to_sd(dx_call, dx_grid, freq_hz, mode_str,
+                                       rst_sent, rst_rcvd, dstr, time_on);
+    }
+
+    // QMX+ GPS did not supply a date yet and user has not entered today's UTC date:
+    // Queue this QSO and pop up the Post-QSO Date Entry overlay!
+    if (g_app.pending_qso.valid) {
+        storage_flush_pending_qso(false);
+    }
+
+    app_state_lock();
+    PendingQsoLog& p = g_app.pending_qso;
+    memset(&p, 0, sizeof(p));
+    p.valid   = true;
+    p.freq_hz = freq_hz;
+    strncpy(p.dx_call,  dx_call,                    sizeof(p.dx_call)  - 1);
+    strncpy(p.dx_grid,  dx_grid ? dx_grid : "",     sizeof(p.dx_grid)  - 1);
+    strncpy(p.mode_str, mode_str ? mode_str : "FT8",sizeof(p.mode_str) - 1);
+    strncpy(p.rst_sent, rst_sent ? rst_sent : "599",sizeof(p.rst_sent) - 1);
+    strncpy(p.rst_rcvd, rst_rcvd ? rst_rcvd : "599",sizeof(p.rst_rcvd) - 1);
+    strncpy(p.time_on,  time_on,                    sizeof(p.time_on)  - 1);
+
+    // Pre-fill edit buffer with last known NVS date (if any) for quick 1-key Enter confirmation
+    strncpy(g_app.edit_buf, g_app.cfg.qso_date, sizeof(g_app.edit_buf) - 1);
+    g_app.edit_buf[sizeof(g_app.edit_buf) - 1] = '\0';
+    g_app.edit_len = (uint8_t)strlen(g_app.edit_buf);
+    g_app.overlay  = UiOverlay::PROMPT_QSO_DATE;
+    g_app.ui_dirty = true;
+    app_state_unlock();
     return true;
 }
 
@@ -323,6 +399,7 @@ int storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32_
         extract_adif_field(line, "FREQ",     e.freq_mhz, sizeof(e.freq_mhz));
         extract_adif_field(line, "RST_SENT", e.rst_sent, sizeof(e.rst_sent));
         extract_adif_field(line, "RST_RCVD", e.rst_rcvd, sizeof(e.rst_rcvd));
+        extract_adif_field(line, "QSO_DATE", e.qso_date, sizeof(e.qso_date));
         extract_adif_field(line, "TIME_ON",  e.time_on,  sizeof(e.time_on));
 
         // Trim frequency string to 6 chars (e.g. "14.074")

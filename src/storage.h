@@ -12,6 +12,7 @@ struct AdifLogEntry {
     char freq_mhz[10];
     char rst_sent[6];
     char rst_rcvd[6];
+    char qso_date[10];
     char time_on[8];
 };
 
@@ -28,6 +29,9 @@ bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
 bool storage_log_qso_adif(const char* dx_call, const char* dx_grid,
                           uint32_t freq_hz, const char* mode_str,
                           int8_t rst_sent, int8_t rst_rcvd);
+
+// Commit queued pending QSO after user enters/confirms UTC date in PROMPT_QSO_DATE overlay
+bool storage_flush_pending_qso(bool use_date);
 
 // Worked-B4 dupe cache (checked per band against /qmx_log.adi + current session)
 bool storage_is_worked_b4(const char* call, uint8_t band_idx);
