@@ -570,8 +570,8 @@ static void draw_decoder_cw() {
 
     s_dec_spr.fillRect(0, 44, SCREEN_W, 11, 0x10A4);
     char tx_disp[44];
-    const char* tx_tail = (tx_len > 33) ? (tx_copy + tx_len - 33) : tx_copy;
-    snprintf(tx_disp, sizeof(tx_disp), "TX> %s_", tx_tail);
+    const char* tx_tail = (tx_len > 28) ? (tx_copy + tx_len - 28) : tx_copy;
+    snprintf(tx_disp, sizeof(tx_disp), "TX(%uW)> %s_", (unsigned)g_app.cfg.cw_wpm, tx_tail);
     s_dec_spr.setTextColor(COL_YELLOW, 0x10A4);
     s_dec_spr.drawString(tx_disp, 2, 46);
 
@@ -876,12 +876,14 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             if (cur >= s_log_count) cur = s_log_count - 1;
             g_app.menu_cursor = cur;
 
-            int top = (cur >= 6) ? (cur - 5) : 0;
-            for (int i = 0; i < 6 && (top + i) < s_log_count; ++i) {
+            int top = (cur >= 5) ? (cur - 4) : 0;
+            for (int i = 0; i < 5 && (top + i) < s_log_count; ++i) {
                 int idx = top + i;
-                int y = oy + 20 + i * 13;
+                int y = oy + 19 + i * 13;
                 bool sel = (idx == cur);
-                if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG);
+                bool del_arm = (sel && g_app.log_del_confirm == cur);
+                uint16_t row_bg = del_arm ? 0x6000 : (sel ? COL_SEL_BG : 0x0861);
+                if (sel) d.fillRect(ox + 4, y - 1, ow - 8, 12, row_bg);
                 const auto& e = s_log_entries[idx];
                 char row[40];
                 if (strlen(e.qso_date) == 8) {
@@ -891,8 +893,20 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
                     snprintf(row, sizeof(row), "%-8s %-3s %-6s %s %.4s",
                              e.call, e.mode, e.freq_mhz, e.rst_sent, e.time_on);
                 }
-                d.setTextColor(sel ? COL_YELLOW : COL_GREEN, sel ? COL_SEL_BG : 0x0861);
+                d.setTextColor(del_arm ? TFT_WHITE : (sel ? COL_YELLOW : COL_GREEN), row_bg);
                 d.drawString(row, ox + 6, y + 1);
+            }
+
+            d.drawFastHLine(ox + 4, oy + 84, ow - 8, COL_BORDER);
+            if (g_app.log_del_confirm == cur) {
+                char cf[38];
+                snprintf(cf, sizeof(cf), "DEL %s? [DEL]Yes [;/.]No", s_log_entries[cur].call);
+                d.fillRect(ox + 4, oy + 85, ow - 8, 12, 0x6000);
+                d.setTextColor(COL_YELLOW, 0x6000);
+                d.drawString(cf, ox + 8, oy + 87);
+            } else {
+                d.setTextColor(COL_DIM, 0x0861);
+                d.drawString("[DEL] Delete QSO   [ENT/`] Close", ox + 12, oy + 87);
             }
         }
     }

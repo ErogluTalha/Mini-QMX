@@ -119,9 +119,10 @@ static void open_cw_log_overlay() {
 static void open_view_log_overlay() {
     ui_refresh_log_cache();
     app_state_lock();
-    g_app.menu_cursor = 0;
-    g_app.overlay     = UiOverlay::VIEW_LOG;
-    g_app.ui_dirty    = true;
+    g_app.menu_cursor     = 0;
+    g_app.log_del_confirm = -1;
+    g_app.overlay         = UiOverlay::VIEW_LOG;
+    g_app.ui_dirty        = true;
     app_state_unlock();
 }
 
@@ -452,15 +453,41 @@ static void handle_keyboard() {
         // Scrollable list overlays: MENU, SELECT_BAND, CW_MACROS, VIEW_LOG
         if (first_ch == ';') {
             if (g_app.menu_cursor > 0) g_app.menu_cursor--;
+            g_app.log_del_confirm = -1;
             g_app.ui_dirty = true;
             return;
         }
         if (first_ch == '.') {
             g_app.menu_cursor++;
+            g_app.log_del_confirm = -1;
+            g_app.ui_dirty = true;
+            return;
+        }
+        if (st.del && g_app.overlay == UiOverlay::VIEW_LOG && g_app.qso_logged_count > 0) {
+            int cur = g_app.menu_cursor;
+            if (g_app.log_del_confirm == cur) {
+                char del_call[12] = {};
+                g_app.log_del_confirm = -1;
+                if (storage_delete_qso_by_newest_idx(cur, del_call, sizeof(del_call))) {
+                    ui_refresh_log_cache();
+                    if (g_app.menu_cursor > 0 && g_app.menu_cursor >= (int)g_app.qso_logged_count) {
+                        g_app.menu_cursor--;
+                    }
+                    char dm[32];
+                    snprintf(dm, sizeof(dm), "Deleted QSO: %s", del_call[0] ? del_call : "OK");
+                    app_set_toast(dm, 2000);
+                } else {
+                    app_set_toast("Delete Failed!", 1800);
+                }
+            } else {
+                g_app.log_del_confirm = (int8_t)cur;
+                app_set_toast("Press DEL again to delete!", 2200);
+            }
             g_app.ui_dirty = true;
             return;
         }
         if (st.enter) {
+            g_app.log_del_confirm = -1;
             if (g_app.overlay == UiOverlay::MENU) {
                 handle_menu_select();
             } else if (g_app.overlay == UiOverlay::SELECT_BAND) {
@@ -716,24 +743,36 @@ static void handle_keyboard() {
                 qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
                 storage_save_config(&g_app.cfg);
             }
+            char wt[28];
+            snprintf(wt, sizeof(wt), "CW TX Speed: %u WPM", (unsigned)g_app.cfg.cw_wpm);
+            app_set_toast(wt, 1500);
         } else if (c == '.') {
             if (g_app.cfg.cw_wpm >= CW_MIN_WPM + 2) {
                 g_app.cfg.cw_wpm -= 2;
                 qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
                 storage_save_config(&g_app.cfg);
             }
+            char wt[28];
+            snprintf(wt, sizeof(wt), "CW TX Speed: %u WPM", (unsigned)g_app.cfg.cw_wpm);
+            app_set_toast(wt, 1500);
         } else if (c == ',') {
             if (g_app.cfg.cw_pitch_hz >= CW_MIN_PITCH_HZ + 25) {
                 g_app.cfg.cw_pitch_hz -= 25;
                 cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
                 storage_save_config(&g_app.cfg);
             }
+            char pt[28];
+            snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
+            app_set_toast(pt, 1500);
         } else if (c == '/') {
             if (g_app.cfg.cw_pitch_hz + 25 <= CW_MAX_PITCH_HZ) {
                 g_app.cfg.cw_pitch_hz += 25;
                 cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
                 storage_save_config(&g_app.cfg);
             }
+            char pt[28];
+            snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
+            app_set_toast(pt, 1500);
         } else if (c == '-') {
             if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
             storage_save_config(&g_app.cfg);
@@ -799,8 +838,9 @@ void setup() {
     cfg.internal_mic = false;
     M5Cardputer.begin(cfg, true); // Cardputer-Adv TCA8418 I2C keyboard
 
-    g_app.mutex       = xSemaphoreCreateMutex();
-    g_app.battery_pct = (int8_t)M5Cardputer.Power.getBatteryLevel();
+    g_app.mutex           = xSemaphoreCreateMutex();
+    g_app.log_del_confirm = -1;
+    g_app.battery_pct     = (int8_t)M5Cardputer.Power.getBatteryLevel();
 
     time_sync_init();
     storage_init();

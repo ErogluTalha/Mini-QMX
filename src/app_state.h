@@ -179,6 +179,7 @@ struct AppState {
     // UI state
     UiOverlay         overlay;
     int8_t            menu_cursor;
+    int8_t            log_del_confirm;  // >=0 when awaiting 2nd DEL press to confirm QSO delete in VIEW_LOG
     char              edit_buf[24];
     uint8_t           edit_len;
     bool              ui_dirty;

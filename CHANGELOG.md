@@ -5,6 +5,16 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.2.4.6] - 2026-12-16
+### Eklendi & İyileştirildi (CW TX WPM/Pitch Geri Bildirimi & Log'dan QSO Silme)
+- **CW Gönderim Hızı (WPM) & Ton (Pitch) Görsel Geri Bildirimi ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - CW ekranındaki sarı gönderim satırında mevcut TX hızı artık her zaman görünür: **`TX(18W)> ...`**.
+  - `Fn+;` / `Fn+.` ile CW gönderim hızı değiştirildiğinde alt barda anlık **`CW TX Speed: XX WPM`**, `Fn+,` / `Fn+/` ile CW tonu değiştirildiğinde **`CW Pitch: XXX Hz`** bildirimi gösterilir.
+- **ADIF QSO Log Ekranından Güvenli QSO Silme ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `View QSO Log` ekranında (`L` / CW'de `Fn+V` / `Menü → View QSO Log`) seçili kaydı silmek için güvenli 2 adımlı **`DEL`** onayı eklendi: ilk `DEL` basışında satır kırmızıya dönerek **`DEL <CALL>? [DEL]Yes [;/.]No`** uyarısı çıkar, ikinci `DEL` basışında kayıt SD karttaki `/qmx_log.adi` dosyasından atomik olarak silinir ve Worked-B4 (daha önce çalışılan istasyon) listesi otomatik yenilenir (`;`/`.` veya `Enter` iptal eder).
+
+---
+
 ## [v1.2.4.5] - 2026-12-15
 ### Eklendi (Açılışta Mors Çağrı İşareti Girişi)
 - **Açılış Ekranında Harf Harf Beliren Büyük Çağrı İşareti & Mors Girişi ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**

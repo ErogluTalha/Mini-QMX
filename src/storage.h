@@ -39,3 +39,6 @@ void storage_mark_worked(const char* call, uint8_t band_idx);
 
 // Load most recent QSOs (newest first) from /qmx_log.adi for the Log Viewer overlay
 int  storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32_t* total_out);
+
+// Safely delete a single QSO from /qmx_log.adi by newest-first index (0 = most recent) and rebuild B4 cache
+bool storage_delete_qso_by_newest_idx(int newest_idx, char* deleted_call_out, size_t out_len);

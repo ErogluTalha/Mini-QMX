@@ -432,3 +432,83 @@ int storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32_
     if (total_out) *total_out = total;
     return ring_count;
 }
+
+bool storage_delete_qso_by_newest_idx(int newest_idx, char* deleted_call_out, size_t out_len) {
+    if (deleted_call_out && out_len > 0) deleted_call_out[0] = '\0';
+    if (newest_idx < 0 || !g_app.sd_mounted || !SD.exists(kAdifPath)) return false;
+
+    // Pass 1: Count total QSO records in /qmx_log.adi
+    uint32_t total = 0;
+    {
+        File f = SD.open(kAdifPath, FILE_READ);
+        if (!f) return false;
+        char line[288];
+        while (f.available()) {
+            size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+            line[n] = '\0';
+            char call[16];
+            if (extract_adif_field(line, "CALL", call, sizeof(call))) {
+                total++;
+            }
+        }
+        f.close();
+    }
+    if (total == 0 || (uint32_t)newest_idx >= total) return false;
+
+    uint32_t target_idx = total - 1U - (uint32_t)newest_idx;
+    static const char* kTmpPath = "/qmx_log.tmp";
+    if (SD.exists(kTmpPath)) SD.remove(kTmpPath);
+
+    File src = SD.open(kAdifPath, FILE_READ);
+    File dst = SD.open(kTmpPath, FILE_WRITE);
+    if (!src || !dst) {
+        if (src) src.close();
+        if (dst) dst.close();
+        if (SD.exists(kTmpPath)) SD.remove(kTmpPath);
+        return false;
+    }
+
+    char line[288];
+    uint32_t qso_idx = 0;
+    bool deleted = false;
+    while (src.available()) {
+        size_t n = src.readBytesUntil('\n', line, sizeof(line) - 1);
+        line[n] = '\0';
+        // Strip trailing CR if present
+        while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n')) line[--n] = '\0';
+
+        char call[16];
+        if (extract_adif_field(line, "CALL", call, sizeof(call))) {
+            if (qso_idx == target_idx) {
+                deleted = true;
+                if (deleted_call_out && out_len > 0) {
+                    strncpy(deleted_call_out, call, out_len - 1);
+                    deleted_call_out[out_len - 1] = '\0';
+                }
+                qso_idx++;
+                continue; // Skip deleted QSO line
+            }
+            qso_idx++;
+        }
+        dst.println(line);
+    }
+    src.close();
+    dst.close();
+
+    if (!deleted) {
+        SD.remove(kTmpPath);
+        return false;
+    }
+
+    SD.remove(kAdifPath);
+    if (!SD.rename(kTmpPath, kAdifPath)) {
+        return false;
+    }
+
+    // Rebuild Worked-B4 cache & total counter cleanly from updated ADIF file
+    s_b4_count = 0;
+    s_b4_next  = 0;
+    g_app.qso_logged_count = 0;
+    load_b4_from_sd();
+    return true;
+}
