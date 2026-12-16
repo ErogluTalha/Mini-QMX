@@ -53,6 +53,8 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 ---
 
 ## [v1.2.4.6] - 2026-12-16
+> **On-Air Hardware Verification (`16.12.2026`):** Verified stable on real **QMX+ & Cardputer-Adv** hardware.
+
 ### Added & Improved (CW TX WPM/Pitch Visual Feedback & Safe QSO Deletion)
 - **CW TX Speed (WPM) & Pitch Feedback ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
   - CW TX prompt line now permanently displays active TX speed: **`TX(18W)> ...`**.

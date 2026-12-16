@@ -53,6 +53,8 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 ---
 
 ## [v1.2.4.6] - 2026-12-16
+> **Donanım Doğrulaması (`16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde test edilmiş ve stabil çalıştığı doğrulanmıştır.
+
 ### Eklendi & İyileştirildi (CW TX WPM/Pitch Geri Bildirimi & Log'dan QSO Silme)
 - **CW Gönderim Hızı (WPM) & Ton (Pitch) Görsel Geri Bildirimi ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
   - CW ekranındaki sarı gönderim satırında mevcut TX hızı artık her zaman görünür: **`TX(18W)> ...`**.
