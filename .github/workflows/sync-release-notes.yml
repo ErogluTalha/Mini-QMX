@@ -2,6 +2,12 @@ name: Sync Bilingual Release Notes
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.tr.md'
+      - '.github/workflows/sync-release-notes.yml'
 
 permissions:
   contents: write
