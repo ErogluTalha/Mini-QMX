@@ -58,6 +58,8 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 ---
 
 ## [v1.2.4.5] - 2026-12-15
+> **Donanım Doğrulaması (`16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde **FT8**, **FT4**, **CW** ve **WSPR-2** (beacon alımı dahil) bölümleri tek tek test edilmiş ve sorunsuz/sağlam çalıştığı doğrulanmıştır.
+
 ### Eklendi (Açılışta Mors Çağrı İşareti Girişi)
 - **Açılış Ekranında Harf Harf Beliren Büyük Çağrı İşareti & Mors Girişi ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
   - Uygulama açılış ekranında (`Mini-QMX-ADV`), kullanıcının kayıtlı çağrı işareti (`Menü → Callsign`) Cardputer-Adv hoparlöründen / 3.5mm çıkışından seçili CW tonunda (min. 22 WPM) Mors kodu olarak çalınır; her harfin Mors'u bittikçe o harf ekranda büyük puntoda belirerek çağrı işaretini oluşturur.
