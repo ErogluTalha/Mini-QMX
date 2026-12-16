@@ -63,10 +63,18 @@ jobs:
                   return re.sub(r"\n+---\s*$", "", m.group(1).strip()).strip()
           en = extract("CHANGELOG.md")
           tr = extract("CHANGELOG.tr.md")
-          badge = "![Status: Not Tested](https://img.shields.io/badge/Status-Not%20Tested-orange)"
+          status_badge = "![Status: Not Tested on QMX](https://img.shields.io/badge/Status-Not%20Tested%20on%20QMX-orange)"
+          parts = tag.lstrip("vV").split(".")
+          if len(parts) >= 4:
+              type_badge = "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+          elif len(parts) == 3 and parts[2] != "0":
+              type_badge = "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
+          else:
+              type_badge = "![Type: Major Update](https://img.shields.io/badge/Type-Major%20Update-7c3aed)"
+          badges_line = f"{status_badge} &nbsp; {type_badge}"
           if en and tr:
               notes = (
-                  badge + "\n\n"
+                  badges_line + "\n\n"
                   "<details open>\n"
                   "<summary><strong>🇬🇧 English</strong></summary>\n\n"
                   + en
@@ -77,15 +85,15 @@ jobs:
                   + "\n\n</details>"
               )
           else:
-              notes = badge + "\n\n" + (en or tr or f"Release {tag}")
+              notes = badges_line + "\n\n" + (en or tr or f"Release {tag}")
           with open("release_notes.md", "w", encoding="utf-8") as out:
               out.write(notes + "\n")
 
-      - name: Create GitHub Release (on v* tags, defaults to Not Tested until verified)
+      - name: Create GitHub Release (on v* tags, defaults to Not Tested on QMX until verified)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: Mini-QMX-ADV ${{ github.ref_name }} [Not Tested]
+          name: Mini-QMX-ADV ${{ github.ref_name }} [Not Tested on QMX]
           prerelease: true
           make_latest: false
           body_path: release_notes.md

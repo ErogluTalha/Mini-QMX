@@ -4,7 +4,8 @@
 
 # Changelog
 
-This project follows [Semantic Versioning (SemVer)](https://semver.org/) (`vMAJOR.MINOR.PATCH`).
+This project uses a 4-digit version scheme: **`vMAJOR.MAJOR_UPDATE.FEATURE.BUGFIX`**
+- **2nd digit** (`v1.X.0`): Major Update | **3rd digit** (`v1.3.Y`): Feature Addition | **4th digit** (`v1.3.0.Z`): Bugfix / Hotfix
 Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksum are archived permanently under `release/v<VERSION>/` without overwriting previous versions.
 
 ---

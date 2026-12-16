@@ -4,7 +4,8 @@
 
 # Değişiklik Geçmişi (Changelog)
 
-Bu proje [Semantic Versioning (SemVer)](https://semver.org/) sürüm şemasını izler (`vMAJOR.MINOR.PATCH`).
+Bu proje 4 haneli sürüm şemasını izler: **`vANA.BÜYÜK_GÜNCELLEME.ÖZELLİK.BUGFIX`**
+- **2. hane** (`v1.X.0`): Büyük Güncelleme | **3. hane** (`v1.3.Y`): Özellik Ekleme | **4. hane** (`v1.3.0.Z`): Bugfix / Hotfix
 Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `release/v<SÜRÜM>/` klasöründe ayrı olarak saklanır; eski sürümler silinmez.
 
 ---

@@ -55,8 +55,23 @@ jobs:
           with open("release_status.json", "r", encoding="utf-8") as f:
               status_cfg = json.load(f)
 
-          tested_set = set(status_cfg.get("tested_stable", []))
+          tested_set    = set(status_cfg.get("tested_stable", []))
+          bugfix_set    = set(status_cfg.get("bugfix", []))
+          feature_set   = set(status_cfg.get("feature", []))
           latest_tested = status_cfg.get("latest_tested_stable", "")
+
+          def get_type_badge(tag):
+              if tag in bugfix_set:
+                  return "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+              if tag in feature_set:
+                  return "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
+              # 4-digit convention: 2nd=Major Update, 3rd=Feature, 4th=Bugfix
+              parts = tag.lstrip("vV").split(".")
+              if len(parts) >= 4:
+                  return "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+              if len(parts) == 3 and parts[2] != "0":
+                  return "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
+              return "![Type: Major Update](https://img.shields.io/badge/Type-Major%20Update-7c3aed)"
 
           def extract_section(text, tag):
               pattern = rf"(^## \[{re.escape(tag)}\].*?)(?=^## \[|\Z)"
@@ -70,9 +85,8 @@ jobs:
           releases = api_req("GET", f"https://api.github.com/repos/{repo}/releases?per_page=100")
           updated = 0
           skipped = 0
-
-          # First pass: update every release's title, prerelease flag, and bilingual body with status badge
           latest_rel_id = None
+
           for rel in releases:
               tag = rel.get("tag_name", "")
               rel_id = rel["id"]
@@ -89,17 +103,20 @@ jobs:
                   continue
 
               if is_tested:
-                  badge = "![Status: Tested / Stable](https://img.shields.io/badge/Status-Tested%20%2F%20Stable-brightgreen)"
+                  status_badge = "![Status: Tested / Stable](https://img.shields.io/badge/Status-Tested%20%2F%20Stable-brightgreen)"
                   new_name = f"Mini-QMX-ADV {tag} [Tested/Stable]"
                   is_prerelease = False
               else:
-                  badge = "![Status: Not Tested](https://img.shields.io/badge/Status-Not%20Tested-orange)"
-                  new_name = f"Mini-QMX-ADV {tag} [Not Tested]"
+                  status_badge = "![Status: Not Tested on QMX](https://img.shields.io/badge/Status-Not%20Tested%20on%20QMX-orange)"
+                  new_name = f"Mini-QMX-ADV {tag} [Not Tested on QMX]"
                   is_prerelease = True
+
+              type_badge = get_type_badge(tag)
+              badges_line = f"{status_badge} &nbsp; {type_badge}"
 
               if en and tr:
                   body = (
-                      badge + "\n\n"
+                      badges_line + "\n\n"
                       "<details open>\n"
                       "<summary><strong>🇬🇧 English</strong></summary>\n\n"
                       + en
@@ -110,7 +127,7 @@ jobs:
                       + "\n\n</details>"
                   )
               else:
-                  body = badge + "\n\n" + (en or tr)
+                  body = badges_line + "\n\n" + (en or tr)
 
               payload = {
                   "name": new_name,
@@ -119,13 +136,11 @@ jobs:
               }
               res = api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{rel_id}", payload)
               after_assets = len(res.get("assets", []))
-              st_lbl = "TESTED/STABLE" if is_tested else "NOT TESTED"
-              print(f"UPD  {tag:<10} [{st_lbl}] prerelease={res.get('prerelease')} assets={asset_count}->{after_assets}")
+              print(f"UPD  {tag:<10} pre={res.get('prerelease')} assets={asset_count}->{after_assets}")
               updated += 1
 
-          # Second pass: explicitly pin GitHub's official "Latest" badge to latest_tested_stable
           if latest_rel_id is not None:
-              res = api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{latest_rel_id}", {"make_latest": "true"})
-              print(f"PIN  {latest_tested} -> set as official GitHub Latest release!")
+              api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{latest_rel_id}", {"make_latest": "true"})
+              print(f"PIN  {latest_tested} -> official GitHub Latest release!")
 
           print(f"\nDone! Updated={updated}, Skipped={skipped}, Total={len(releases)}")
