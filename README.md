@@ -6,7 +6,7 @@
 
 > **Note:** This project was developed with AI assistance. Full release notes for every version are available in [CHANGELOG.md](CHANGELOG.md) and on the [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) page.
 >
-> **Field-Verified Stable Reference (`v1.2.4.5` — `16.12.2026`):** Live-tested on real **QMX+ & Cardputer-Adv** hardware across **FT8**, **FT4**, **CW**, and **WSPR-2** (including real beacon reception) — verified rock-solid.
+> **Field-Verified Stable Reference (`v1.2.4.5` — `16.12.2026`):** Live-tested on real **QMX+ & Cardputer-Adv** hardware across **FT8**, **FT4**, **CW**, and **WSPR-2** (including real beacon reception) — verified rock-solid. Actively testing on air as **TA1OWO** — see you on the air, 73!
 
 A standalone, **M5Launcher-compatible** amateur radio transceiver controller for the **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 keyboard, ES8311 audio, 240×135 IPS display) connected to a **QRP Labs QMX / QMX+** over a **single USB-C cable**. Features a live **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decoder & full Auto-QSO**, **WSPR-2 beacon & multi-band hopping**, **CW decoder/keyer/offline speaker practice**, and **ADIF 3.1.4 logging & statistics** — with zero Wi-Fi RF noise.
 

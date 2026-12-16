@@ -1,0 +1,223 @@
+<p align="center">
+  <a href="CHANGELOG.md">🇬🇧 English</a> &nbsp;|&nbsp; <strong>🇹🇷 Türkçe</strong> &nbsp;·&nbsp; <a href="README.tr.md">← Ana Sayfa</a>
+</p>
+
+# Değişiklik Geçmişi (Changelog)
+
+Bu proje [Semantic Versioning (SemVer)](https://semver.org/) sürüm şemasını izler (`vMAJOR.MINOR.PATCH`).
+Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `release/v<SÜRÜM>/` klasöründe ayrı olarak saklanır; eski sürümler silinmez.
+
+---
+
+## [v1.3.0.2] - 2026-12-16
+### İyileştirildi (FTx/WSPR Tek Tuş + CW'de Aynı Harfler `Fn+`)
+- **Doğal & Tutarlı Kısayol Kullanımı ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Ortak işlemler (`X`: Temizle, `B`: Bant, `G`: GPS, `V`: RX Ses, `L`: Log, `W`: Waterfall Palet, `-`/`=`: Kazanç, `M`: Menü, `U`: USB Diag, `H`: Yardım) **FT8, FT4 ve WSPR**'da tek tuşla (ve istenirse `Fn+` ile), yazı yazılan **CW** modunda ise birebir aynı harflerle **`Fn + <TUŞ>`** olarak çalışır.
+  - Alt bar sayfaları ve `Keybindings Help` (`All(CW:Fn+)`) bu ergonomik düzene göre güncellendi.
+
+---
+
+## [v1.3.0.1] - 2026-12-16
+### İyileştirildi (Ortak `Fn+` Kısayol Standardı & Menü Düzeni)
+- **Tüm Modlarda Ortak `Fn+` Kısayol Standardı ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - `FT8`, `FT4`, `CW` ve `WSPR` modlarının tamamında ortak işlemler aynı **`Fn+`** kombinasyonlarına bağlandı:
+    - **`Fn+X`:** RX Decode / Ekranı Temizle *(CW ekranındaki çözümlenen Mors metnini de anında siler)*
+    - **`Fn+B`:** Bant Seçimi, **`Fn+G`:** GPS Saat/Tarih Senkronu, **`Fn+V`:** RX Ses Monitörü Aç/Kapat
+    - **`Fn+L`:** QSO Log Listesi, **`Fn+W`:** Waterfall Renk Paleti, **`Fn+-` / `Fn+=`:** Waterfall Kazancı
+    - **`Fn+M`:** Menü, **`Fn+U`:** USB Diagnostics, **`Fn+H`:** Keybindings Help
+  - CW modunda QSO kaydetme kısayolu **`Fn+Q`** olarak netleştirildi (böylece `Fn+L` her modda Log Listesi, `Fn+V` her modda RX Ses olarak tutarlı çalışır).
+- **Menü & Yardım Ekranı Düzeni ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - `Keybindings Help` seçeneği `CW` sekmesinden **`GEN`** sekmesine taşındı ve yardım ekranı ile alt bardaki sıralı tuş sayfaları yeni ortak `Fn+` düzenine göre güncellendi.
+
+---
+
+## [v1.3.0] - 2026-12-16
+### Yeni Büyük Sürüm (Kategorili Menü, Saha QoL Paketi & Sıralı Tuş Rehberi)
+- **4 Sekmeli Kategorili Ayarlar Menüsü ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - Uzun tek liste yerine **`GEN` | `FTx` | `CW` | `STA`** olmak üzere 4 kategoriye ayrıldı; menü içinde **`,` / `/` (veya `Tab`)** ile sekmeler arasında anlık geçiş yapılır.
+- **Animasyonsuz Sıralı Alt Tuş Rehberi ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - Her modun (`FT8/FT4`: `1/4–4/4`, `CW`: `1/3–3/3`, `WSPR`: `1/2–2/2`) tüm kısayol tuşları alt barda 3 saniyede bir net sayfalar halinde sırayla gösterilir; istasyon seçimi değiştiğinde anında `1/4` mesafe sayfasına döner.
+- **Mesafe & Pusula Yönü + FT8/FT4 Liste Filtresi ([src/ui_display.cpp](src/ui_display.cpp), [src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Kendi Grid'iniz ile seçili istasyonun Grid'inden anlık mesafe ve pusula yönü hesabı (ör. **`1840km NW`**).
+  - **`N`** tuşu (veya `Menü → FTx → RX Filter`) ile **`ALL` / `CQ` / `NEW`** (sadece daha önce çalışılmamış CQ'lar) filtresi; sizi çağıran istasyonlar her filtrede en üstte korunur.
+- **"Beni Çağıran Var / QSO Bitti" Uyarı Bipi ([src/cw_engine.cpp](src/cw_engine.cpp), [src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - `Menü → GEN → AlertBeep` ile kontrol edilen, RX sesini bozmayan sanal hoparlör kanalı üzerinden sizi çağıran istasyonda tek kısa bip, tamamlanan QSO'da çift tonlu onay sesi.
+- **WSPR-2 Çoklu Bant Gezme / Band Hopping ([src/wspr_engine.cpp](src/wspr_engine.cpp)):**
+  - WSPR modunda **`O`** tuşu (veya `Menü → FTx → WSPR Hop`) ile **`OFF` / `40/30/20m` / `20/17/15/10m` / `80-10m(6B)`** çoklu bant beacon döngüsü; her tamamlanan beacon sonrası otomatik sonraki banda geçer ve QMX+ VFO'sunu ayarlar.
+- **Ekran Parlaklığı & Otomatik Karartma ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `Menü → GEN → Bright` (`%25 / %50 / %75 / %100`) ve `Auto-Dim` (`OFF / 30s / 60s / 120s`); TX sırasında asla kararmaz ve karardığında ilk tuş basışı yanlışlıkla TX başlatmadan yalnızca ekranı uyandırır.
+- **QSO İstatistik Ekranı ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - `Menü → STA → QSO Stats` üzerinden SD karttaki `/qmx_log.adi` dosyasının toplam QSO, mod (`FT8 / FT4 / CW`) ve bant bazlı özeti (`L` tuşu ile doğrudan log listesine geçiş).
+
+---
+
+## [v1.2.4.6] - 2026-12-16
+### Eklendi & İyileştirildi (CW TX WPM/Pitch Geri Bildirimi & Log'dan QSO Silme)
+- **CW Gönderim Hızı (WPM) & Ton (Pitch) Görsel Geri Bildirimi ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - CW ekranındaki sarı gönderim satırında mevcut TX hızı artık her zaman görünür: **`TX(18W)> ...`**.
+  - `Fn+;` / `Fn+.` ile CW gönderim hızı değiştirildiğinde alt barda anlık **`CW TX Speed: XX WPM`**, `Fn+,` / `Fn+/` ile CW tonu değiştirildiğinde **`CW Pitch: XXX Hz`** bildirimi gösterilir.
+- **ADIF QSO Log Ekranından Güvenli QSO Silme ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `View QSO Log` ekranında (`L` / CW'de `Fn+V` / `Menü → View QSO Log`) seçili kaydı silmek için güvenli 2 adımlı **`DEL`** onayı eklendi: ilk `DEL` basışında satır kırmızıya dönerek **`DEL <CALL>? [DEL]Yes [;/.]No`** uyarısı çıkar, ikinci `DEL` basışında kayıt SD karttaki `/qmx_log.adi` dosyasından atomik olarak silinir ve Worked-B4 (daha önce çalışılan istasyon) listesi otomatik yenilenir (`;`/`.` veya `Enter` iptal eder).
+
+---
+
+## [v1.2.4.5] - 2026-12-15
+> **Donanım Doğrulaması (`16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde **FT8**, **FT4**, **CW** ve **WSPR-2** (beacon alımı dahil) bölümleri tek tek test edilmiş ve sorunsuz/sağlam çalıştığı doğrulanmıştır.
+
+### Eklendi (Açılışta Mors Çağrı İşareti Girişi)
+- **Açılış Ekranında Harf Harf Beliren Büyük Çağrı İşareti & Mors Girişi ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - Uygulama açılış ekranında (`Mini-QMX-ADV`), kullanıcının kayıtlı çağrı işareti (`Menü → Callsign`) Cardputer-Adv hoparlöründen / 3.5mm çıkışından seçili CW tonunda (min. 22 WPM) Mors kodu olarak çalınır; her harfin Mors'u bittikçe o harf ekranda büyük puntoda belirerek çağrı işaretini oluşturur.
+  - Çağrı işareti tamamlandığında otomatik olarak ana ekrana geçer; aceleniz varsa herhangi bir tuşa veya `BtnA`'ya basarak anında atlayabilirsiniz (`Spk Vol: 0%` ise sessiz geçer).
+
+---
+
+## [v1.2.4.4] - 2026-12-15
+### Değiştirildi (Proje Yeniden Adlandırma — `Mini-QMX-ADV`)
+- **Proje ve Uygulama Adı `Mini-QMX-ADV` Olarak Güncellendi:**
+  - Açılış ekranı (`APP_NAME`), Ayarlar Menüsü başlığı (`MINI-QMX-ADV`), hazır bildirimi ve ADIF log başlığı (`<PROGRAMID:12>Mini-QMX-ADV`) güncellendi ([src/config.h](src/config.h), [src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/storage.cpp](src/storage.cpp)).
+  - M5Launcher derleme ve GitHub Release dosya adları `Mini-QMX-ADV_v<SÜRÜM>.bin` / `Mini-QMX-ADV.bin` olarak güncellendi ([scripts/post_build_m5launcher.py](scripts/post_build_m5launcher.py), [.github/workflows/build.yml](.github/workflows/build.yml)).
+  - GitHub depo bağlantıları ve dokümantasyon `Mini-QMX-ADV` olarak yenilendi ([README.md](README.md)).
+
+---
+
+## [v1.2.4.3] - 2026-12-15
+### Düzeltildi & İyileştirildi (FT8/FT4 Decode Durması & Waterfall Palet/Kontrast)
+- **FT8/FT4 Decode Durması ("DECODE Çıkmıyor / Reset Gerekiyor") Hatası Kalıcı Giderildi ([lib/ft8_lib/common/monitor.c](lib/ft8_lib/common/monitor.c), [src/ft8_engine.cpp](src/ft8_engine.cpp), [src/time_sync.cpp](src/time_sync.cpp)):**
+  - **Sıfır bellek parçalanmalı kalıcı FT8/FT4 bellek havuzu (`monitor_reconfigure`):** Daha önce FT8 ↔ FT4 mod geçişlerinde ~78 KB ardışık RAM serbest bırakılıp yeniden `malloc()` edildiği için menü/SD kullanımı sonrası heap parçalanması oluştuğunda `s_mon_ready = false` kalıyor ve yeniden başlatana kadar hiçbir FT8/FT4 döngüsü çözümlenmiyordu. Artık FT8 boyutlu tek havuz açılışta bir kez ayrılır ve tüm FT8 ↔ FT4 geçişlerinde sıfır `malloc/free` ile yerinde yeniden yapılandırılır.
+  - **Saat senkronu / negatif zaman slot kilidi düzeltildi:** `time_sync_slot_index_for()` artık negatif zaman ofsetlerinde `0`'da kilitlenmez ve `ftx_task()` GPS `TM;` / `Auto-DT` saat sıçramalarında döngüyü otomatik sıfırlar.
+- **Waterfall Renk Paleti & Kontrast Ayarları ([src/ui_display.cpp](src/ui_display.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp), [src/main.cpp](src/main.cpp), [src/storage.cpp](src/storage.cpp)):**
+  - **`Menü → WF Color` (ve canlı `W` / CW'de `Fn+W` kısayolu):** 4 seçilebilir renk paleti eklendi — **`Classic`** (varsayılan, WSJT-X tarzı siyah-lacivert zemin + net sarı/turuncu/kırmızı çizgiler), **`Mono`** (yüksek kontrast siyah-beyaz), **`Green`** (fosfor yeşil), **`Rainbow`**.
+  - **`Menü → WF Contr`:** 3 keskinlik kademesi eklendi — **`Normal`**, **`Sharp`** (varsayılan — zayıf arka plan gürültüsünü siyaha keser, sinyal çizgilerini keskinleştirir) ve **`Ultra`**.
+  - **`-` / `=` Gain Bildirimi:** Waterfall kazancı değiştirildiğinde alt barda anlık `WF Gain: xx` bilgisi gösterilir ve ayar NVS'ye kalıcı kaydedilir.
+
+---
+
+## [v1.2.4.2] - 2026-12-15
+### Düzeltildi & Eklendi (FT8/FT4 Oto-QSO, Döngü Temizliği, TX Waterfall & ADIF Tarih)
+- **ADIF `<QSO_DATE:8>` Desteği — QMX+ GPS `GP;` & QSO Sonrası Tarih Girişi ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/time_sync.cpp](src/time_sync.cpp), [src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `/qmx_log.adi` kayıtlarına artık standart ADIF 3.1.4 **`<QSO_DATE:8>YYYYMMDD`** alanı yazılır (LoTW, QRZ, ClubLog ve eQSL uyumlu) ve `View QSO Log` (`L`) ekranında tarih (`AA/GG`) gösterilir.
+  - QMX+ zaman senkronunda (`G` / `BtnA` / otomatik bağlanma) `TM;` komutuna ek olarak QMX+ GPS tarih komutu **`GP;`** (firmware 1.04_004+) sorgulanır; GPS tarih dönerse otomatik alınır ve gece yarısı UTC geçişlerinde takvim otomatik +1 gün ilerler.
+  - QMX+ GPS tarihi alınamazsa (eski firmware veya GPS kilidi yoksa) ve oturumda henüz tarih girilmediyse, ilk QSO tamamlandığında otomatik olarak **`QSO DATE (YYYYMMDD) -> ADIF`** penceresi açılır (son kaydedilen tarih ön-dolu gelir; `Enter` ile onaylanır, oturumdaki sonraki QSO'lar tekrar sormadan bu tarihle kaydedilir).
+  - Ayrıca **`Menü → UTC Date`** satırından tarih istendiği zaman önceden girilebilir.
+- **Auto-QSO Tam Otomatik İlerleme Düzeltmeleri ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/config.h](src/config.h), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - **Yönlendirmeli 3 kelimeli CQ ayrıştırma hatası giderildi:** `CQ DX <ÇAĞRI>` / `CQ POTA <ÇAĞRI>` gibi grid içermeyen 3 kelimeli CQ'larda `dx_call` alanının `"DX"` olarak kaydedilmesi ve bu yüzden karşı istasyonun cevabının Auto-QSO tarafından eşleştirilememesi düzeltildi.
+  - **Önekli bileşik çağrı işaretleri & Hash tablosu:** `TA2/DL1ABC` gibi önekli çağrı işaretleri artık doğru taban çağrı işaretiyle eşleşiyor; kendi çağrı işaretimiz ve aktif DX istasyonu `ft8_lib` hash tablosuna otomatik eklenerek Type-4 non-standard cevapların `<...>` yerine çağrı işaretiyle çözülmesi sağlandı.
+  - **Decode süresi / TX slot kaçırma koruması:** FT8 decode tetikleme `13.10s`, FT4 `5.60s` olarak öne çekildi; TX kuruluyken sıradaki TX slotuna `0.32s` kala düşük skorlu gürültü adayları kesilerek `+0.48s` gönderiminin asla kaçırılmaması sağlandı (`tx_win` toleransı da genişletildi).
+  - **`RR73` sonrası otomatik durdurma & tekil ADIF kaydı:** `RR73` veya `73` gönderildikten sonra TX otomatik durur (karşı istasyon `RR73`'ü duymayıp tekrar `R-xx` gönderirse Auto-QSO otomatik yeniden `RR73` yollar) ve aynı QSO'nun `/qmx_log.adi` dosyasına çift yazılması engellendi.
+  - **Alt durum çubuğunda `AUTO` / `MAN` göstergesi:** `Auto QSO` ayarının açık (`EA`/`OA`, `AUTO`) veya kapalı (`EM`/`OM`, `MAN`) olduğu artık ana ekranda doğrudan görünür.
+- **Her RX Döngüsünde Otomatik Liste Temizliği ([src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Her FT8 (15 sn) veya FT4 (7.5 sn) alım döngüsü çözümlendiğinde önceki döngüye ait eski istasyonlar titreme olmadan otomatik temizlenir ve yalnızca güncel döngünün istasyonları öncelik sırasıyla listelenir (TX slotu boyunca son RX listesi ekranda kalır).
+- **Gönderme (TX) Sırasında Waterfall Devre Dışı ([src/audio_dsp.cpp](src/audio_dsp.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - TX aktifken waterfall FFT hesaplaması, kaydırma ve alıcı decoder beslemesi durdurulur; waterfall alanında temiz bir `TX ACTIVE - WATERFALL PAUSED` göstergesi (gönderme ton frekansı ve canlı SWR ile birlikte) gösterilir ve RX'e dönünce temizce devam eder.
+
+---
+
+## [v1.2.4.1] - 2026-12-15
+### Düzeltildi (FT8/FT4 Saha Testi Hotfix)
+- **Auto-QSO Rapor İlerleme Hatası Giderildi ([src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Karşı istasyondan sinyal raporu (`-09`, `R-09`, `RR73`, `73`) geldiğinde veya doğrudan bize cevap veren/rapor gönderen bir satıra `Enter` basıldığında artık düz Grid çağrısına takılı kalmıyor; otomatik olarak doğru QSO aşamasına (`R-xx → RR73 → 73`) geçiyor ve ekranda `AUTO-> ...` bildirimi gösteriyor.
+  - `<CALL>` köşeli parantezli, `/P` / `/R` ekli ve tek haneli raporlu FT8/FT4 mesajları da güvenilir şekilde eşleştiriliyor.
+- **Öncelik Sıralı RX Mesaj Listesi ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Çözümlenen istasyonlar artık öncelik sırasıyla listelenir: **1) Bana cevap veren / beni çağıranlar (Sarı)** → **2) Yeni CQ çağrıları (Yeşil)** → **3) Daha önce çalışılan CQ'lar (`*`)** → **4) Diğer QSO'lar**.
+  - Bize yönelik yeni bir mesaj geldiğinde imleç otomatik en üste (0. satıra) odaklanır.
+- **FT8 ↔ FT4 / Band Geçişinde Liste Temizleme ([src/main.cpp](src/main.cpp)):**
+  - Mod veya band değiştirildiğinde önceki FT8/FT4 mesajları ve eski `Auto-DT` bilgisi otomatik temizlenir; listeler artık birbirine karışmaz.
+- **Otomatik Kontrastlı Waterfall ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - Her karede 25. yüzdelik gürültü tabanı (`auto-baseline`) takip edilerek arka plan sakin koyu mavi/siyah tonlarda tutulur, gerçek FT8/FT4/CW sinyalleri net camgöbeği/sarı/kırmızı olarak öne çıkar (`-` / `=` ile ince parlaklık ayarı korunur).
+
+---
+
+## [v1.2.4] - 2026-12-15
+### İyileştirildi
+- **RX Ses Monitörü AGC Kazancı `+72 dB`'ye Çıkarıldı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - Gerçek QMX+ ölçümünde (`Pk: -79 dBFS` antensiz gürültü tabanı) önceki `-66 dBFS` taban eşiği ve `+54 dB` sınırı sesi çok kısık bırakıyordu.
+  - AGC taban eşiği `-88 dBFS`'ye (`0.00004`), maks. kazanç `4000×` (`+72 dB`) seviyesine çekildi ve akış başlangıcında `setVolume` garantilendi; böylece antensiz `-79 dBFS` alıcı hışırtısı bile net duyulur, güçlü sinyallerde AGC otomatik kısar.
+
+---
+
+## [v1.2.3] - 2026-12-15
+### İyileştirildi
+- **RX Ses Monitörü Dijital AGC (+54 dB) & Yumuşak Sınırlayıcı ([src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - QMX+ 24-bit USB ses çıkışı antensiz/düşük sinyalde `-60 ile -75 dBFS` civarında geldiği için sabit `3×` kazanç hoparlörde duyulmuyordu.
+  - Hızlı atak / yavaş bırakmalı **Dijital AGC** (`+54 dB` maks. kazanç) ve yumuşak klip sınırlayıcı eklenerek hem antensiz alıcı hışırtısı hem güçlü FT8/CW sinyalleri net ve temiz duyulacak seviyeye getirildi.
+  - Her 20 ms ses paketinde gereksiz I2C `setVolume()` çağrısı kaldırıldı (daha temiz ses akışı).
+- **USB Diag Ses Seviyesi ([src/ui_display.cpp](src/ui_display.cpp)):** `U` ekranında canlı gelen QMX+ USB ses tepe seviyesi (`Pk:-xxdB`) gösterimi eklendi.
+
+---
+
+## [v1.2.2] - 2026-12-15
+### Eklendi
+- **Canlı RX Ses Monitörü — Hoparlör / 3.5mm Kulaklık ([src/audio_dsp.cpp](src/audio_dsp.cpp), [src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - QMX+ USB'den gelen 48 kHz ses akışı desime edilip (`12 kHz`) kesintisiz üçlü-tampon (`M5Cardputer.Speaker.playRaw`) ile Cardputer-Adv dahili **ES8311 hoparlörüne** veya **3.5mm kulaklık çıkışına** düşük gecikmeyle (~25 ms) yönlendirilir.
+  - **`Menü → RX Audio : ON / OFF`** seçeneği ve anlık kısayol (**FT8/FT4/WSPR'da `V`**, **CW'de `Fn + A`**) ile açılıp kapatılabilir; ayar NVS'ye kalıcı kaydedilir.
+  - Ses şiddeti **`Menü → Spk Vol`** (`%0–%100`) üzerinden ayarlanır; TX anında veya çevrimdışı CW pratik çalarken RX monitör sesi otomatik kesilir.
+
+---
+
+## [v1.2.1] - 2026-12-14
+### Düzeltildi (QMX+ USB-C Doğrudan Bağlantı Fix!)
+- **QMX+ Composite USB-C Enumeration Çözüldü ([platformio.ini](platformio.ini), [sdkconfig.defaults](sdkconfig.defaults)):**
+  - Hibrit **Arduino + ESP-IDF 5.4** derleme yapısına geçilerek ESP-IDF USB Host yığını kaynaktan özel `sdkconfig.defaults` ile derlendi:
+    - `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048` (önceki hazır Arduino kütüphanesindeki `256 B` limiti, QMX+'ın >256 B bileşik CDC+UAC konfigürasyon tanımlayıcısını keserek bağlantıyı engelliyordu!)
+    - `CONFIG_USB_HOST_HW_BUFFER_BIAS_IN=y` (ESP32-S3 USB FIFO'su 48 kHz 24-bit UAC Isochronous IN ses akışı için optimize edildi)
+    - `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y` (ikincil USB-Serial-JTAG konsolu kapatılarak GPIO 19/20 USB-OTG PHY tamamen USB Host'a bırakıldı)
+    - QMX+ STM32F446 zamanlamalarına uyumlu USB Reset/Recovery süreleri (`50 ms` / `100 ms`).
+- **USB Host Sürücüsü İyileştirildi ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**
+  - Açılışta önceden takılı olan QMX+ cihazlarını otomatik tarama (`usb_host_device_addr_list_fill`) eklendi.
+  - UAC `SET_CUR` yalnızca cihaz gerçekten örnekleme hızı kontrolü destekliyorsa gönderiliyor (sabit 48 kHz QMX+ EP0 kararlılığı).
+  - USB Host başlatma sırası `ft8_engine_init()` öncesine alınarak temiz DMA belleği garantilendi.
+### Eklendi
+- **Canlı USB Host Tanı Ekranı (`U` veya `Menü → USB Host Diagnostics`):** Host kurulum kodu, algılanan `VID:PID`, Config Descriptor boyutu, CDC/UAC arayüz & endpoint'leri, ses paket sayacı ve CAT RX/TX byte sayaçlarını canlı (4 Hz) gösterir.
+
+---
+
+## [v1.2.0] - 2026-12-14
+### Eklendi
+- **Saha Güvenliği & Telemetri ([src/qmx_cat.cpp](src/qmx_cat.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Üst bara **Cardputer-Adv batarya yüzdesi** (`%`) eklendi.
+  - QMX+ CAT üzerinden RX'te canlı **S-Metre (`SM;`)**, TX'te canlı **SWR (`SW;`)** okuması eklendi.
+  - **BS170 Yüksek SWR Koruması:** TX sırasında SWR seçili eşiği (`2.00` / `2.50` / `3.00` / `OFF`) aşarsa TX anında kesilir (`TA0;`+`RX;` veya `KY0;`+`RX;`) ve kırmızı uyarı verilir.
+- **CW Manuel Loglama & ADIF Log Görüntüleyici ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - CW modunda `Fn+L` (veya Menü) ile hızlı QSO log penceresi (`DX Call`, `RST Snt`, `RST Rcv`) → `/qmx_log.adi`.
+  - FT8/FT4/WSPR'da `L` (CW'de `Fn+V` veya Menü) ile SD karttaki ADIF QSO kayıtlarını kaydırılabilir listede görüntüleme.
+- **FT8/FT4 Dijital Mod Geliştirmeleri ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - **Auto-DT Saat Senkronizasyonu (`A` tuşu / Menü):** GPS'siz saha kullanımı için çözümlenen istasyonların ortanca `DT` sapmasına göre saati otomatik ±0.1 sn içine çeker.
+  - **Boş Frekans Bulucu — Find Clear TX (`F` tuşu):** Son 15 sn peak-hold spektrumundan en sakin TX frekansını bulup kırmızı TX imlecini otomatik taşır.
+  - **Özel CQ (`Q` tuşu / Menü):** `CQ`, `CQ DX`, `CQ POTA`, `CQ SOTA` seçimi.
+  - **Worked-B4 Dupe Kontrolü:** `/qmx_log.adi` ve oturum içi loglardan aynı bandda daha önce çalışılmış istasyonları otomatik ayırır (soluk renk + `*` işareti).
+- **FT4 Modu (`7.5s`) & WSPR-2 Beacon Modu ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/wspr_engine.cpp](src/wspr_engine.cpp)):**
+  - `TAB` ile **`FT8 → FT4 → CW → WSPR`** arası geçiş ve her 11 band (160m–6m) için standart frekans presetleri.
+  - Tam K1JT **WSPR-2** (162 sembol, 1.4648 Hz aralıklı 4-FSK) kodlayıcı ve QMX+ kesirli `TA;` komutuyla çift dakikalarda otomatik 2 dakikalık yayılım testi beacon gönderimi.
+
+---
+
+## [v1.1.1] - 2026-12-14
+### Düzeltildi
+- **Menü & Overlay Flicker Giderildi ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - Esc (`` ` ``) menüsü ve tüm alt pencereler (`Settings`, `Band`, `Call/Grid/Time`, `CW Macros`, `Help`) artık 20 Hz sürekli yeniden çizilmiyor; sadece açıldığında veya tuş etkileşimi olduğunda (`ui_dirty`) çiziliyor.
+  - Overlay açıldığında geçici 8-bit çift tamponlu `220×100` sprite ile tek seferde ekrana basılıyor, kapanınca RAM serbest bırakılıyor.
+- **Sürüm Hiyerarşisi ([scripts/post_build_m5launcher.py](scripts/post_build_m5launcher.py)):**
+  - Derleme sonrası çıktıların `release/v<APP_VERSION>/QMX_FT8_CW_CardputerAdv_v<APP_VERSION>.bin` + `build_info.txt` ve `release/latest/` altında otomatik arşivlenmesi eklendi.
+
+---
+
+## [v1.1.0] - 2026-12-14
+### Eklendi
+- **Çevrimdışı CW Hoparlör Pratik Modu ([src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - QMX+ CAT bağlı değilken CW modunda yazılan metinler ve `Fn+1..4` makroları Cardputer-Adv ES8311 hoparlöründen / 3.5mm kulaklık çıkışından standart PARIS zamanlamasıyla Mors sesi olarak çalınır.
+  - Ayarlar menüsüne `Spk Vol` (`%0–%100`) kontrolü ve NVS kalıcı kaydı eklendi.
+  - Pratik çalarken üst barda turuncu `PRC` göstergesi, canlı CW ton LED'i ve `` ` `` ile anında durdurma desteği eklendi.
+
+---
+
+## [v1.0.0] - 2026-12-14
+### İlk Sürüm
+- **QMX+ Tek USB-C Host Sürücüsü ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp), [src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - ESP32-S3 USB-OTG Host üzerinden eşzamanlı USB CDC-ACM (CAT) ve USB UAC 1.0 (48 kHz 24-bit ses girişi).
+  - QMX+ doğrudan saf FSK FT8 ton üretimi (`TX;` + `TAxxxx.xx;` + Blackman-Harris `TA0;`/`RX;`), CW keyer (`KY;`/`KS;`) ve GPS/RTC saat senkronizasyonu (`TM;` kenar kilitleme).
+- **FT8 & CW DSP Motorları ([src/ft8_engine.cpp](src/ft8_engine.cpp), [src/cw_engine.cpp](src/cw_engine.cpp), [src/audio_dsp.cpp](src/audio_dsp.cpp)):**
+  - `ft8_lib` tabanlı gerçek zamanlı FT8 çözücü/kodlayıcı ve Auto-QSO durum makinesi (PSRAM'siz ESP32-S3FN8 SRAM bütçesine optimize).
+  - Goertzel dar-bant adaptif CW çözücü (8–40 WPM).
+  - 1024-noktalı canlı renkli waterfall ve spektrum göstergesi.
+- **M5Launcher & Depolama ([src/storage.cpp](src/storage.cpp), [partitions_m5launcher.csv](partitions_m5launcher.csv)):**
+  - NVS ayar kaydı ve MicroSD `/qmx_log.adi` ADIF QSO loglama.

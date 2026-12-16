@@ -4,9 +4,9 @@
 
 # Mini-QMX-ADV — QMX+ FT8 / FT4 / CW / WSPR App for M5Stack Cardputer-Adv
 
-> **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.md](CHANGELOG.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
+> **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.tr.md](CHANGELOG.tr.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 >
-> **Doğrulanmış Stabil Referans (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır.
+> **Doğrulanmış Stabil Referans (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
 
 **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, ES8311 ses, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden; canlı **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decode & tam Auto-QSO**, **WSPR-2 beacon & çoklu bant gezme (Band Hopping)**, **CW decode/keyer/çevrimdışı hoparlör pratiği** ve **ADIF log/istatistik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
@@ -170,4 +170,4 @@ release/
 └── Mini-QMX-ADV.bin
 ```
 
-Tüm sürüm notları [CHANGELOG.md](CHANGELOG.md) dosyasında tutulur.
+Tüm sürüm notları [CHANGELOG.tr.md](CHANGELOG.tr.md) dosyasında tutulur.
