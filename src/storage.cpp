@@ -119,11 +119,16 @@ void storage_load_config(StationConfig* cfg) {
     cfg->spk_volume     = 160;
     cfg->swr_limit_x100 = SWR_DEFAULT_LIMIT_X100;
     cfg->cq_modifier    = (uint8_t)CqModifier::NONE;
-    cfg->wspr_power_dbm = WSPR_DEFAULT_DBM;
-    cfg->wspr_tx_hz     = WSPR_DEFAULT_HZ;
-    cfg->ft8_auto_seq   = true;
-    cfg->ft8_tx_even    = true;
-    cfg->rx_audio_mon   = true;
+    cfg->wspr_power_dbm  = WSPR_DEFAULT_DBM;
+    cfg->wspr_tx_hz      = WSPR_DEFAULT_HZ;
+    cfg->wspr_hop_mode   = 0;
+    cfg->ft8_filter      = 0;
+    cfg->disp_brightness = 75;
+    cfg->auto_dim_sec    = 0;
+    cfg->ft8_auto_seq    = true;
+    cfg->ft8_tx_even     = true;
+    cfg->rx_audio_mon    = true;
+    cfg->alert_beep      = true;
 
     if (!s_prefs.begin(kNvsNamespace, true)) return;
 
@@ -172,9 +177,25 @@ void storage_load_config(StationConfig* cfg) {
     cfg->wspr_tx_hz     = s_prefs.getUShort("wsprhz", WSPR_DEFAULT_HZ);
     if (cfg->wspr_tx_hz < 1400 || cfg->wspr_tx_hz > 1600) cfg->wspr_tx_hz = WSPR_DEFAULT_HZ;
 
+    cfg->wspr_hop_mode = s_prefs.getUChar("whop", 0);
+    if (cfg->wspr_hop_mode > 3) cfg->wspr_hop_mode = 0;
+
+    cfg->ft8_filter = s_prefs.getUChar("ftxflt", 0);
+    if (cfg->ft8_filter > 2) cfg->ft8_filter = 0;
+
+    cfg->disp_brightness = s_prefs.getUChar("bright", 75);
+    if (cfg->disp_brightness < 25 || cfg->disp_brightness > 100) cfg->disp_brightness = 75;
+
+    cfg->auto_dim_sec = s_prefs.getUChar("adim", 0);
+    if (cfg->auto_dim_sec != 0 && cfg->auto_dim_sec != 30 &&
+        cfg->auto_dim_sec != 60 && cfg->auto_dim_sec != 120) {
+        cfg->auto_dim_sec = 0;
+    }
+
     cfg->ft8_auto_seq = s_prefs.getBool("autoseq", true);
     cfg->ft8_tx_even  = s_prefs.getBool("even", true);
     cfg->rx_audio_mon = s_prefs.getBool("rxaud", true);
+    cfg->alert_beep   = s_prefs.getBool("abeep", true);
 
     s_prefs.end();
 }
@@ -197,9 +218,14 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUChar("cqmod", cfg->cq_modifier);
     s_prefs.putUChar("wsprdbm", cfg->wspr_power_dbm);
     s_prefs.putUShort("wsprhz", cfg->wspr_tx_hz);
+    s_prefs.putUChar("whop", cfg->wspr_hop_mode);
+    s_prefs.putUChar("ftxflt", cfg->ft8_filter);
+    s_prefs.putUChar("bright", cfg->disp_brightness);
+    s_prefs.putUChar("adim", cfg->auto_dim_sec);
     s_prefs.putBool("autoseq", cfg->ft8_auto_seq);
     s_prefs.putBool("even", cfg->ft8_tx_even);
     s_prefs.putBool("rxaud", cfg->rx_audio_mon);
+    s_prefs.putBool("abeep", cfg->alert_beep);
     s_prefs.end();
 }
 
@@ -510,5 +536,42 @@ bool storage_delete_qso_by_newest_idx(int newest_idx, char* deleted_call_out, si
     s_b4_next  = 0;
     g_app.qso_logged_count = 0;
     load_b4_from_sd();
+    return true;
+}
+
+bool storage_compute_qso_stats(AdifStats* out) {
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    if (!g_app.sd_mounted || !SD.exists(kAdifPath)) return false;
+
+    File f = SD.open(kAdifPath, FILE_READ);
+    if (!f) return false;
+
+    char line[288];
+    while (f.available()) {
+        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+        line[n] = '\0';
+
+        char call[16];
+        if (!extract_adif_field(line, "CALL", call, sizeof(call))) continue;
+        out->total++;
+
+        char mode[10] = {};
+        if (extract_adif_field(line, "MODE", mode, sizeof(mode))) {
+            if (strcmp(mode, "FT8") == 0)      out->ft8++;
+            else if (strcmp(mode, "FT4") == 0) out->ft4++;
+            else if (strcmp(mode, "CW") == 0)  out->cw++;
+            else                               out->other++;
+        } else {
+            out->other++;
+        }
+
+        char freq_s[16] = {};
+        if (extract_adif_field(line, "FREQ", freq_s, sizeof(freq_s))) {
+            uint8_t b = freq_mhz_to_band(atof(freq_s));
+            if (b < kNumBands) out->band_counts[b]++;
+        }
+    }
+    f.close();
     return true;
 }

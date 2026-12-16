@@ -3,6 +3,7 @@
 #include "qmx_cat.h"
 #include "qmx_usb_host.h"
 #include "time_sync.h"
+#include "ui_display.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -27,6 +28,47 @@ static const uint8_t kWsprSync[WSPR_NUM_SYMBOLS] = {
 };
 
 static const uint8_t kValidWsprDbm[] = { 23, 27, 30, 33, 37 };
+
+static const uint8_t kHop40_20[] = { 3, 4, 5 };             // 40m, 30m, 20m
+static const uint8_t kHop20_10[] = { 5, 6, 7, 9 };          // 20m, 17m, 15m, 10m
+static const uint8_t kHopAll6[]  = { 1, 3, 4, 5, 7, 9 };    // 80m, 40m, 30m, 20m, 15m, 10m
+
+static void advance_wspr_hop_band() {
+    uint8_t mode = g_app.cfg.wspr_hop_mode;
+    const uint8_t* list = nullptr;
+    size_t len = 0;
+    if (mode == 1)      { list = kHop40_20; len = sizeof(kHop40_20); }
+    else if (mode == 2) { list = kHop20_10; len = sizeof(kHop20_10); }
+    else if (mode == 3) { list = kHopAll6;  len = sizeof(kHopAll6);  }
+    else return;
+
+    uint8_t cur = g_app.cfg.band_idx;
+    size_t next_i = 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (list[i] == cur) {
+            next_i = (i + 1) % len;
+            break;
+        }
+    }
+    uint8_t next_band = list[next_i];
+    if (next_band >= kNumBands) return;
+
+    uint32_t new_freq = kBandPresets[next_band].wspr_hz;
+    app_state_lock();
+    g_app.cfg.band_idx  = next_band;
+    g_app.radio_freq_hz = new_freq;
+    g_app.ui_dirty      = true;
+    app_state_unlock();
+
+    ui_clear_waterfall();
+    if (qmx_usb_is_cat_ready()) {
+        qmx_cat_set_freq(new_freq);
+    }
+
+    char msg[32];
+    snprintf(msg, sizeof(msg), "WSPR Hop -> %s", kBandPresets[next_band].name);
+    app_set_toast(msg, 2400);
+}
 
 static uint8_t wspr_char_code(char c) {
     if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
@@ -136,7 +178,11 @@ static void run_wspr_tx() {
     app_state_unlock();
 
     if (completed) {
-        app_set_toast("WSPR Beacon Complete!", 2500);
+        if (g_app.wspr_tx_enabled && g_app.cfg.wspr_hop_mode > 0) {
+            advance_wspr_hop_band();
+        } else {
+            app_set_toast("WSPR Beacon Complete!", 2500);
+        }
     }
 }
 
@@ -282,4 +328,20 @@ void wspr_engine_cycle_power() {
     char t[28];
     snprintf(t, sizeof(t), "WSPR Power: %u dBm", (unsigned)g_app.cfg.wspr_power_dbm);
     app_set_toast(t, 1600);
+}
+
+const char* wspr_engine_hop_label(uint8_t hop_mode) {
+    switch (hop_mode) {
+        case 1:  return "40/30/20m";
+        case 2:  return "20/17/15/10m";
+        case 3:  return "80-10m(6B)";
+        default: return "OFF";
+    }
+}
+
+void wspr_engine_cycle_hop() {
+    g_app.cfg.wspr_hop_mode = (uint8_t)((g_app.cfg.wspr_hop_mode + 1U) % 4U);
+    char t[32];
+    snprintf(t, sizeof(t), "WSPR Hop: %s", wspr_engine_hop_label(g_app.cfg.wspr_hop_mode));
+    app_set_toast(t, 1800);
 }

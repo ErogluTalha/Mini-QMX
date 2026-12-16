@@ -8,5 +8,8 @@
 
 void ui_init();
 void ui_clear_waterfall();
-void ui_refresh_log_cache(); // Reload recent ADIF entries when opening VIEW_LOG
-void ui_render_frame();      // Called at ~20 Hz from main loop
+void ui_refresh_log_cache();   // Reload recent ADIF entries when opening VIEW_LOG
+void ui_refresh_stats_cache(); // Recompute QSO mode/band stats when opening QSO_STATS
+void ui_apply_brightness();    // Apply cfg.disp_brightness & auto-dim state to LCD backlight
+int  ui_menu_tab_item_count(uint8_t tab);
+void ui_render_frame();        // Called at ~20 Hz from main loop

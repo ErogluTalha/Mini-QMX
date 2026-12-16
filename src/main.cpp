@@ -126,6 +126,22 @@ static void open_view_log_overlay() {
     app_state_unlock();
 }
 
+static void open_qso_stats_overlay() {
+    ui_refresh_stats_cache();
+    app_state_lock();
+    g_app.overlay  = UiOverlay::QSO_STATS;
+    g_app.ui_dirty = true;
+    app_state_unlock();
+}
+
+static void cycle_ft8_filter() {
+    g_app.cfg.ft8_filter   = (uint8_t)((g_app.cfg.ft8_filter + 1U) % 3U);
+    g_app.ft8_selected_idx = 0;
+    storage_save_config(&g_app.cfg);
+    static const char* kNames[3] = { "RX Filter: ALL Stations", "RX Filter: CQ Only", "RX Filter: NEW CQ Only" };
+    app_set_toast(kNames[g_app.cfg.ft8_filter], 1800);
+}
+
 static void commit_edit_overlay() {
     UiOverlay ov = g_app.overlay;
     char buf[24];
@@ -208,109 +224,197 @@ static void cycle_wf_contrast() {
 }
 
 static void handle_menu_select() {
-    switch (g_app.menu_cursor) {
-        case 0: open_edit_overlay(UiOverlay::EDIT_CALLSIGN, g_app.cfg.callsign); break;
-        case 1: open_edit_overlay(UiOverlay::EDIT_GRID, g_app.cfg.grid); break;
-        case 2:
-            g_app.overlay     = UiOverlay::SELECT_BAND;
-            g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
-            break;
-        case 3:
-            g_app.overlay = UiOverlay::NONE;
-            cycle_mode();
-            break;
-        case 4:
-            ft8_engine_cycle_cq_modifier();
-            break;
-        case 5:
-            g_app.cfg.ft8_tx_even = !g_app.cfg.ft8_tx_even;
-            storage_save_config(&g_app.cfg);
-            app_set_toast(g_app.cfg.ft8_tx_even ? "Slot: EVEN" : "Slot: ODD", 1600);
-            break;
-        case 6:
-            g_app.cfg.ft8_auto_seq = !g_app.cfg.ft8_auto_seq;
-            storage_save_config(&g_app.cfg);
-            app_set_toast(g_app.cfg.ft8_auto_seq ? "Auto-QSO: ON" : "Auto-QSO: OFF", 1600);
-            break;
-        case 7:
-            cycle_wf_palette();
-            break;
-        case 8:
-            cycle_wf_contrast();
-            break;
-        case 9: {
-            // Cycle SWR Guard: 2.00 -> 2.50 -> 3.00 -> OFF -> 2.00
-            uint16_t cur = g_app.cfg.swr_limit_x100;
-            uint16_t nxt = (cur == 200) ? 250 : (cur == 250) ? 300 : (cur == 300) ? 0 : 200;
-            g_app.cfg.swr_limit_x100 = nxt;
-            storage_save_config(&g_app.cfg);
-            char st[28];
-            if (nxt > 0) snprintf(st, sizeof(st), "SWR Guard: %u.%02u:1", (unsigned)(nxt / 100), (unsigned)(nxt % 100));
-            else         snprintf(st, sizeof(st), "SWR Guard: OFF");
-            app_set_toast(st, 1800);
-            break;
-        }
-        case 10:
-            toggle_rx_audio();
-            break;
-        case 11: {
-            if (g_app.cfg.spk_volume < 32)       g_app.cfg.spk_volume = 64;
-            else if (g_app.cfg.spk_volume < 96)  g_app.cfg.spk_volume = 128;
-            else if (g_app.cfg.spk_volume < 160) g_app.cfg.spk_volume = 192;
-            else if (g_app.cfg.spk_volume < 224) g_app.cfg.spk_volume = 255;
-            else                                 g_app.cfg.spk_volume = 0;
-            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
-            storage_save_config(&g_app.cfg);
-            cw_engine_beep(70);
-            char vt[28];
-            snprintf(vt, sizeof(vt), "Spk Vol: %u%%", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
-            app_set_toast(vt, 1500);
-            break;
-        }
-        case 12:
-            g_app.overlay = UiOverlay::NONE;
-            qmx_cat_sync_time_from_qmx();
-            break;
-        case 13:
-            g_app.overlay = UiOverlay::NONE;
-            ft8_engine_apply_auto_dt();
-            break;
-        case 14: {
-            int hh, mm, ss, ms;
-            time_sync_get_hms(&hh, &mm, &ss, &ms);
-            char tbuf[8];
-            snprintf(tbuf, sizeof(tbuf), "%02d%02d%02d", hh, mm, ss);
-            open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
-            break;
-        }
-        case 15: {
-            char dbuf[10] = {};
-            if (!time_sync_format_date(dbuf, sizeof(dbuf))) {
-                strncpy(dbuf, g_app.cfg.qso_date, sizeof(dbuf) - 1);
+    uint8_t tab = g_app.menu_tab & 3U;
+    int8_t  cur = g_app.menu_cursor;
+
+    if (tab == 0) {
+        // GEN: Band, Mode, WF Color, WF Contr, Bright, Auto-Dim, RX Audio, Spk Vol, AlertBeep
+        switch (cur) {
+            case 0:
+                g_app.overlay     = UiOverlay::SELECT_BAND;
+                g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+                break;
+            case 1:
+                g_app.overlay = UiOverlay::NONE;
+                cycle_mode();
+                break;
+            case 2:
+                cycle_wf_palette();
+                break;
+            case 3:
+                cycle_wf_contrast();
+                break;
+            case 4: {
+                uint8_t b = g_app.cfg.disp_brightness;
+                uint8_t nb = (b < 40) ? 50 : (b < 65) ? 75 : (b < 90) ? 100 : 25;
+                g_app.cfg.disp_brightness = nb;
+                g_app.disp_dimmed         = false;
+                ui_apply_brightness();
+                storage_save_config(&g_app.cfg);
+                char bt[24];
+                snprintf(bt, sizeof(bt), "Brightness: %u%%", (unsigned)nb);
+                app_set_toast(bt, 1500);
+                break;
             }
-            open_edit_overlay(UiOverlay::EDIT_DATE, dbuf);
-            break;
+            case 5: {
+                uint8_t d = g_app.cfg.auto_dim_sec;
+                uint8_t nd = (d == 0) ? 30 : (d == 30) ? 60 : (d == 60) ? 120 : 0;
+                g_app.cfg.auto_dim_sec = nd;
+                storage_save_config(&g_app.cfg);
+                char dt[24];
+                if (nd > 0) snprintf(dt, sizeof(dt), "Auto-Dim: %us Idle", (unsigned)nd);
+                else        snprintf(dt, sizeof(dt), "Auto-Dim: OFF");
+                app_set_toast(dt, 1600);
+                break;
+            }
+            case 6:
+                toggle_rx_audio();
+                break;
+            case 7: {
+                if (g_app.cfg.spk_volume < 32)       g_app.cfg.spk_volume = 64;
+                else if (g_app.cfg.spk_volume < 96)  g_app.cfg.spk_volume = 128;
+                else if (g_app.cfg.spk_volume < 160) g_app.cfg.spk_volume = 192;
+                else if (g_app.cfg.spk_volume < 224) g_app.cfg.spk_volume = 255;
+                else                                 g_app.cfg.spk_volume = 0;
+                M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+                storage_save_config(&g_app.cfg);
+                cw_engine_beep(70);
+                char vt[28];
+                snprintf(vt, sizeof(vt), "Spk Vol: %u%%", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
+                app_set_toast(vt, 1500);
+                break;
+            }
+            case 8:
+                g_app.cfg.alert_beep = !g_app.cfg.alert_beep;
+                storage_save_config(&g_app.cfg);
+                if (g_app.cfg.alert_beep) cw_engine_alert_beep(false);
+                app_set_toast(g_app.cfg.alert_beep ? "Alert Beep: ON" : "Alert Beep: OFF", 1600);
+                break;
+            default:
+                g_app.overlay = UiOverlay::NONE;
+                break;
         }
-        case 16:
-            open_cw_log_overlay();
-            break;
-        case 17:
-            open_view_log_overlay();
-            break;
-        case 18:
-            g_app.overlay     = UiOverlay::CW_MACROS;
-            g_app.menu_cursor = 0;
-            break;
-        case 19:
-            g_app.overlay = UiOverlay::USB_DIAG;
-            break;
-        case 20:
-            g_app.overlay = UiOverlay::HELP;
-            break;
-        case 21:
-        default:
-            g_app.overlay = UiOverlay::NONE;
-            break;
+    } else if (tab == 1) {
+        // FTx: CQ Type, FTx Slot, Auto QSO, RX Filter, Auto-DT, WSPR Hop
+        switch (cur) {
+            case 0:
+                ft8_engine_cycle_cq_modifier();
+                break;
+            case 1:
+                g_app.cfg.ft8_tx_even = !g_app.cfg.ft8_tx_even;
+                storage_save_config(&g_app.cfg);
+                app_set_toast(g_app.cfg.ft8_tx_even ? "Slot: EVEN" : "Slot: ODD", 1600);
+                break;
+            case 2:
+                g_app.cfg.ft8_auto_seq = !g_app.cfg.ft8_auto_seq;
+                storage_save_config(&g_app.cfg);
+                app_set_toast(g_app.cfg.ft8_auto_seq ? "Auto-QSO: ON" : "Auto-QSO: OFF", 1600);
+                break;
+            case 3:
+                cycle_ft8_filter();
+                break;
+            case 4:
+                g_app.overlay = UiOverlay::NONE;
+                ft8_engine_apply_auto_dt();
+                break;
+            case 5:
+                wspr_engine_cycle_hop();
+                storage_save_config(&g_app.cfg);
+                break;
+            default:
+                g_app.overlay = UiOverlay::NONE;
+                break;
+        }
+    } else if (tab == 2) {
+        // CW: CW Macros, Log CW QSO, CW Speed, CW Pitch, Keybindings Help
+        switch (cur) {
+            case 0:
+                g_app.overlay     = UiOverlay::CW_MACROS;
+                g_app.menu_cursor = 0;
+                break;
+            case 1:
+                open_cw_log_overlay();
+                break;
+            case 2: {
+                uint8_t w = g_app.cfg.cw_wpm + 2;
+                if (w > CW_MAX_WPM) w = CW_MIN_WPM;
+                g_app.cfg.cw_wpm = w;
+                qmx_cat_set_cw_wpm(w);
+                storage_save_config(&g_app.cfg);
+                char wt[28];
+                snprintf(wt, sizeof(wt), "CW TX Speed: %u WPM", (unsigned)w);
+                app_set_toast(wt, 1500);
+                break;
+            }
+            case 3: {
+                uint16_t p = g_app.cfg.cw_pitch_hz + 50;
+                if (p > CW_MAX_PITCH_HZ) p = CW_MIN_PITCH_HZ;
+                g_app.cfg.cw_pitch_hz = p;
+                cw_engine_set_pitch(p);
+                storage_save_config(&g_app.cfg);
+                cw_engine_beep(65);
+                char pt[28];
+                snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)p);
+                app_set_toast(pt, 1500);
+                break;
+            }
+            case 4:
+                g_app.overlay = UiOverlay::HELP;
+                break;
+            default:
+                g_app.overlay = UiOverlay::NONE;
+                break;
+        }
+    } else {
+        // STA: Callsign, Grid, Sync GPS, Set UTC Time, UTC Date, SWR Guard, View Log, QSO Stats, USB Diag
+        switch (cur) {
+            case 0: open_edit_overlay(UiOverlay::EDIT_CALLSIGN, g_app.cfg.callsign); break;
+            case 1: open_edit_overlay(UiOverlay::EDIT_GRID, g_app.cfg.grid); break;
+            case 2:
+                g_app.overlay = UiOverlay::NONE;
+                qmx_cat_sync_time_from_qmx();
+                break;
+            case 3: {
+                int hh, mm, ss, ms;
+                time_sync_get_hms(&hh, &mm, &ss, &ms);
+                char tbuf[8];
+                snprintf(tbuf, sizeof(tbuf), "%02d%02d%02d", hh, mm, ss);
+                open_edit_overlay(UiOverlay::EDIT_TIME, tbuf);
+                break;
+            }
+            case 4: {
+                char dbuf[10] = {};
+                if (!time_sync_format_date(dbuf, sizeof(dbuf))) {
+                    strncpy(dbuf, g_app.cfg.qso_date, sizeof(dbuf) - 1);
+                }
+                open_edit_overlay(UiOverlay::EDIT_DATE, dbuf);
+                break;
+            }
+            case 5: {
+                // Cycle SWR Guard: 2.00 -> 2.50 -> 3.00 -> OFF -> 2.00
+                uint16_t lim = g_app.cfg.swr_limit_x100;
+                uint16_t nxt = (lim == 200) ? 250 : (lim == 250) ? 300 : (lim == 300) ? 0 : 200;
+                g_app.cfg.swr_limit_x100 = nxt;
+                storage_save_config(&g_app.cfg);
+                char st[28];
+                if (nxt > 0) snprintf(st, sizeof(st), "SWR Guard: %u.%02u:1", (unsigned)(nxt / 100), (unsigned)(nxt % 100));
+                else         snprintf(st, sizeof(st), "SWR Guard: OFF");
+                app_set_toast(st, 1800);
+                break;
+            }
+            case 6:
+                open_view_log_overlay();
+                break;
+            case 7:
+                open_qso_stats_overlay();
+                break;
+            case 8:
+                g_app.overlay = UiOverlay::USB_DIAG;
+                break;
+            default:
+                g_app.overlay = UiOverlay::NONE;
+                break;
+        }
     }
     g_app.ui_dirty = true;
 }
@@ -368,13 +472,27 @@ static void handle_cw_log_input(const Keyboard_Class::KeysState& st, char first_
 static void handle_keyboard() {
     M5Cardputer.update();
 
-    // Physical BtnA (G0) -> Quick QMX+ GPS Time Sync!
+    // Physical BtnA (G0) -> Wake display if dimmed, else Quick QMX+ GPS Time Sync!
     if (M5Cardputer.BtnA.wasPressed()) {
+        g_app.last_activity_ms = millis();
+        if (g_app.disp_dimmed) {
+            g_app.disp_dimmed = false;
+            ui_apply_brightness();
+            return;
+        }
         qmx_cat_sync_time_from_qmx();
         return;
     }
 
     if (!M5Cardputer.Keyboard.isChange() || !M5Cardputer.Keyboard.isPressed()) {
+        return;
+    }
+
+    // Wake backlight safely on first keypress (consume wake key so it never triggers unintended TX!)
+    g_app.last_activity_ms = millis();
+    if (g_app.disp_dimmed) {
+        g_app.disp_dimmed = false;
+        ui_apply_brightness();
         return;
     }
 
@@ -391,6 +509,17 @@ static void handle_keyboard() {
             g_app.ui_dirty = true;
             if (was_qso_date) {
                 storage_flush_pending_qso(false); // Still log QSO even if date skipped
+            }
+            return;
+        }
+
+        if (g_app.overlay == UiOverlay::QSO_STATS) {
+            char lc = (char)tolower((unsigned char)first_ch);
+            if (lc == 'l') {
+                open_view_log_overlay();
+            } else if (st.enter || first_ch != 0) {
+                g_app.overlay  = UiOverlay::NONE;
+                g_app.ui_dirty = true;
             }
             return;
         }
@@ -448,6 +577,22 @@ static void handle_keyboard() {
             }
             g_app.ui_dirty = true;
             return;
+        }
+
+        // Category tab switching inside MENU: , (left) / / or Tab (right)
+        if (g_app.overlay == UiOverlay::MENU) {
+            if (first_ch == ',') {
+                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 3U) & 3U);
+                g_app.menu_cursor = 0;
+                g_app.ui_dirty    = true;
+                return;
+            }
+            if (first_ch == '/' || st.tab) {
+                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 1U) & 3U);
+                g_app.menu_cursor = 0;
+                g_app.ui_dirty    = true;
+                return;
+            }
         }
 
         // Scrollable list overlays: MENU, SELECT_BAND, CW_MACROS, VIEW_LOG
@@ -564,6 +709,9 @@ static void handle_keyboard() {
             case 'q':
                 ft8_engine_cycle_cq_modifier();
                 break;
+            case 'n':
+                cycle_ft8_filter();
+                break;
             case 'a':
                 ft8_engine_apply_auto_dt();
                 break;
@@ -667,6 +815,10 @@ static void handle_keyboard() {
                 break;
             case 'p':
                 wspr_engine_cycle_power();
+                storage_save_config(&g_app.cfg);
+                break;
+            case 'o':
+                wspr_engine_cycle_hop();
                 storage_save_config(&g_app.cfg);
                 break;
             case 'f': {
@@ -838,9 +990,12 @@ void setup() {
     cfg.internal_mic = false;
     M5Cardputer.begin(cfg, true); // Cardputer-Adv TCA8418 I2C keyboard
 
-    g_app.mutex           = xSemaphoreCreateMutex();
-    g_app.log_del_confirm = -1;
-    g_app.battery_pct     = (int8_t)M5Cardputer.Power.getBatteryLevel();
+    g_app.mutex            = xSemaphoreCreateMutex();
+    g_app.log_del_confirm  = -1;
+    g_app.menu_tab         = 0;
+    g_app.disp_dimmed      = false;
+    g_app.last_activity_ms = millis();
+    g_app.battery_pct      = (int8_t)M5Cardputer.Power.getBatteryLevel();
 
     time_sync_init();
     storage_init();
@@ -901,6 +1056,14 @@ void loop() {
     static uint32_t last_frame_ms = 0;
     static uint32_t last_batt_ms  = 0;
     uint32_t now = millis();
+
+    // Auto-dimmer for portable battery saving (never dims while actively transmitting)
+    if (g_app.cfg.auto_dim_sec > 0 && !g_app.disp_dimmed && !g_app.radio_tx) {
+        if ((now - g_app.last_activity_ms) >= (uint32_t)g_app.cfg.auto_dim_sec * 1000UL) {
+            g_app.disp_dimmed = true;
+            ui_apply_brightness();
+        }
+    }
 
     // Update Cardputer-Adv battery % every 5 seconds
     if ((now - last_batt_ms) >= 5000) {

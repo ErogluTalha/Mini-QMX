@@ -30,6 +30,9 @@ bool cw_engine_is_practicing();
 // Play a short test beep on the speaker at current CW pitch
 void cw_engine_beep(uint16_t duration_ms = 60);
 
+// Non-blocking alert chime on speaker ch 1 when someone calls us or QSO finishes (respects cfg.alert_beep)
+void cw_engine_alert_beep(bool qso_done);
+
 // Blocking startup intro: plays the user's callsign in Morse on the splash screen
 // with live visual keying indicator (any key or BtnA skips immediately)
 void cw_engine_play_splash_callsign(const char* callsign);

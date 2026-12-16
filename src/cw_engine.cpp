@@ -395,6 +395,20 @@ void cw_engine_beep(uint16_t duration_ms) {
     M5Cardputer.Speaker.tone((float)g_app.cfg.cw_pitch_hz, duration_ms);
 }
 
+void cw_engine_alert_beep(bool qso_done) {
+    if (!g_app.cfg.alert_beep || g_app.cfg.spk_volume == 0) return;
+    if (g_app.radio_tx || g_app.cw_practice_active) return;
+    M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+    if (qso_done) {
+        // Non-blocking 2-note celebratory chime on virtual ch 1 (mixes cleanly with RX monitor ch 0)
+        M5Cardputer.Speaker.tone(880.0f, 65, 1, true);
+        M5Cardputer.Speaker.tone(1320.0f, 95, 1, false);
+    } else {
+        // Crisp single attention beep on virtual ch 1
+        M5Cardputer.Speaker.tone(1100.0f, 75, 1, true);
+    }
+}
+
 void cw_engine_play_splash_callsign(const char* callsign) {
     if (!callsign || !callsign[0] || g_app.cfg.spk_volume == 0) {
         delay(650);

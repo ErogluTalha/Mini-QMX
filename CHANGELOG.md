@@ -5,6 +5,26 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.0] - 2026-12-16
+### Yeni Büyük Sürüm (Kategorili Menü, Saha QoL Paketi & Sıralı Tuş Rehberi)
+- **4 Sekmeli Kategorili Ayarlar Menüsü ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - Uzun tek liste yerine **`GEN` | `FTx` | `CW` | `STA`** olmak üzere 4 kategoriye ayrıldı; menü içinde **`,` / `/` (veya `Tab`)** ile sekmeler arasında anlık geçiş yapılır.
+- **Animasyonsuz Sıralı Alt Tuş Rehberi ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - Her modun (`FT8/FT4`: `1/4–4/4`, `CW`: `1/3–3/3`, `WSPR`: `1/2–2/2`) tüm kısayol tuşları alt barda 3 saniyede bir net sayfalar halinde sırayla gösterilir; istasyon seçimi değiştiğinde anında `1/4` mesafe sayfasına döner.
+- **Mesafe & Pusula Yönü + FT8/FT4 Liste Filtresi ([src/ui_display.cpp](src/ui_display.cpp), [src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - Kendi Grid'iniz ile seçili istasyonun Grid'inden anlık mesafe ve pusula yönü hesabı (ör. **`1840km NW`**).
+  - **`N`** tuşu (veya `Menü → FTx → RX Filter`) ile **`ALL` / `CQ` / `NEW`** (sadece daha önce çalışılmamış CQ'lar) filtresi; sizi çağıran istasyonlar her filtrede en üstte korunur.
+- **"Beni Çağıran Var / QSO Bitti" Uyarı Bipi ([src/cw_engine.cpp](src/cw_engine.cpp), [src/ft8_engine.cpp](src/ft8_engine.cpp)):**
+  - `Menü → GEN → AlertBeep` ile kontrol edilen, RX sesini bozmayan sanal hoparlör kanalı üzerinden sizi çağıran istasyonda tek kısa bip, tamamlanan QSO'da çift tonlu onay sesi.
+- **WSPR-2 Çoklu Bant Gezme / Band Hopping ([src/wspr_engine.cpp](src/wspr_engine.cpp)):**
+  - WSPR modunda **`O`** tuşu (veya `Menü → FTx → WSPR Hop`) ile **`OFF` / `40/30/20m` / `20/17/15/10m` / `80-10m(6B)`** çoklu bant beacon döngüsü; her tamamlanan beacon sonrası otomatik sonraki banda geçer ve QMX+ VFO'sunu ayarlar.
+- **Ekran Parlaklığı & Otomatik Karartma ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - `Menü → GEN → Bright` (`%25 / %50 / %75 / %100`) ve `Auto-Dim` (`OFF / 30s / 60s / 120s`); TX sırasında asla kararmaz ve karardığında ilk tuş basışı yanlışlıkla TX başlatmadan yalnızca ekranı uyandırır.
+- **QSO İstatistik Ekranı ([src/storage.cpp](src/storage.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - `Menü → STA → QSO Stats` üzerinden SD karttaki `/qmx_log.adi` dosyasının toplam QSO, mod (`FT8 / FT4 / CW`) ve bant bazlı özeti (`L` tuşu ile doğrudan log listesine geçiş).
+
+---
+
 ## [v1.2.4.6] - 2026-12-16
 ### Eklendi & İyileştirildi (CW TX WPM/Pitch Geri Bildirimi & Log'dan QSO Silme)
 - **CW Gönderim Hızı (WPM) & Ton (Pitch) Görsel Geri Bildirimi ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**

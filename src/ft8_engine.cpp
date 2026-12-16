@@ -3,6 +3,7 @@
 #include "qmx_usb_host.h"
 #include "time_sync.h"
 #include "storage.h"
+#include "cw_engine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -467,6 +468,9 @@ static void handle_qso_auto_advance(const Ft8DecodedMsg& m) {
         storage_log_qso_adif(log_call, log_grid, g_app.radio_freq_hz,
                              mode_str, log_rx, log_tx);
     }
+    if (do_log || next_step == QsoStep::IDLE) {
+        cw_engine_alert_beep(true);
+    }
 }
 
 static void push_decoded_msg(const Ft8DecodedMsg& m) {
@@ -528,6 +532,8 @@ static void run_ftx_decode(uint8_t slot_parity) {
     bool     is_ft4  = (s_mon_proto == FTX_PROTOCOL_FT4);
     float    slot_s  = is_ft4 ? FT4_SLOT_TIME : FT8_SLOT_TIME;
     bool     cleared_cycle = false;
+    bool     any_for_me    = false;
+    uint32_t qso_before    = g_app.qso_logged_count;
 
     for (int i = 0; i < num_cands && seen_cnt < FT8_MAX_DECODED_MSGS; ++i) {
         // Guard TX slot deadline: if armed for the next slot and we already crossed into it
@@ -597,6 +603,7 @@ static void run_ftx_decode(uint8_t slot_parity) {
         m.is_cq        = (strncmp(m.text, "CQ ", 3) == 0);
         m.is_for_me    = to_me || (mycall[0] != '\0' && strstr(m.text, mycall) != nullptr && !m.is_cq);
         m.is_worked_b4 = (sender[0] != '\0' && storage_is_worked_b4(sender, cur_band));
+        if (m.is_for_me) any_for_me = true;
 
         push_decoded_msg(m);
 
@@ -619,6 +626,11 @@ static void run_ftx_decode(uint8_t slot_parity) {
         g_app.ft8_median_dt    = med;
         g_app.ft8_median_dt_ok = true;
         app_state_unlock();
+    }
+
+    // Play a single gentle attention beep if someone called/replied to us (and QSO-done chime didn't just play)
+    if (any_for_me && g_app.qso_logged_count == qso_before) {
+        cw_engine_alert_beep(false);
     }
 
     g_app.ft8_decoding = false;
@@ -952,12 +964,17 @@ int ft8_engine_get_sorted_msgs(Ft8DecodedMsg* out_msgs, int max_out) {
     int count = 0;
 
     app_state_lock();
-    count = (int)g_app.ft8_msg_count;
-    if (count > FT8_MAX_HISTORY) count = FT8_MAX_HISTORY;
+    uint8_t flt = g_app.cfg.ft8_filter;
+    int raw_count = (int)g_app.ft8_msg_count;
+    if (raw_count > FT8_MAX_HISTORY) raw_count = FT8_MAX_HISTORY;
     int head = (int)g_app.ft8_msg_head;
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < raw_count; ++i) {
         int ring_i = (head - 1 - i + FT8_MAX_HISTORY * 2) % FT8_MAX_HISTORY;
-        tmp[i] = g_app.ft8_msgs[ring_i];
+        const Ft8DecodedMsg& m = g_app.ft8_msgs[ring_i];
+        // Filter modes: 0=ALL, 1=CQ (or calling me), 2=NEW (unworked CQ or calling me)
+        if (flt == 1 && !m.is_for_me && !m.is_cq) continue;
+        if (flt == 2 && !m.is_for_me && (!m.is_cq || m.is_worked_b4)) continue;
+        tmp[count++] = m;
     }
     app_state_unlock();
 

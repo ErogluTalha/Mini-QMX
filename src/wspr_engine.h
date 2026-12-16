@@ -17,3 +17,7 @@ void wspr_engine_stop_tx();
 
 // Cycle valid QRP WSPR power levels (23=0.2W, 27=0.5W, 30=1W, 33=2W, 37=5W)
 void wspr_engine_cycle_power();
+
+// Cycle multi-band WSPR hopping preset (0=OFF, 1=40/30/20m, 2=20/17/15/10m, 3=80-10m)
+void wspr_engine_cycle_hop();
+const char* wspr_engine_hop_label(uint8_t hop_mode);

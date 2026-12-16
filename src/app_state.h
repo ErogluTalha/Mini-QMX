@@ -35,6 +35,7 @@ enum class UiOverlay : uint8_t {
     CW_MACROS,      // Quick CW macro picker
     CW_LOG_QSO,     // Quick manual CW QSO logger -> SD ADIF
     VIEW_LOG,       // Scrollable SD /qmx_log.adi QSO viewer
+    QSO_STATS,      // Summary of total QSOs by Mode and Band
     USB_DIAG,       // Live USB Host / QMX+ enumeration diagnostics
     HELP            // Keybindings cheat sheet
 };
@@ -91,9 +92,14 @@ struct StationConfig {
     uint8_t  cq_modifier;     // CqModifier (0=CQ, 1=DX, 2=POTA, 3=SOTA)
     uint8_t  wspr_power_dbm;  // WSPR TX power dBm (23, 27, 30, 33, 37)
     uint16_t wspr_tx_hz;      // WSPR TX audio offset (1400..1600 Hz, default 1500)
+    uint8_t  wspr_hop_mode;   // 0=OFF, 1=40/30/20m, 2=20/17/15/10m, 3=80-10m(6B)
+    uint8_t  ft8_filter;      // 0=ALL, 1=CQ, 2=NEW (unworked CQ + replies to me)
+    uint8_t  disp_brightness; // Backlight % (25, 50, 75, 100)
+    uint8_t  auto_dim_sec;    // Auto-dim idle timeout seconds (0=OFF, 30, 60, 120)
     bool     ft8_auto_seq;    // Auto advance QSO stages
     bool     ft8_tx_even;     // true=Even, false=Odd
     bool     rx_audio_mon;    // Route QMX+ USB RX audio to Cardputer-Adv speaker / 3.5mm jack
+    bool     alert_beep;      // Soft speaker chime on Calling-Me / QSO-Done
 };
 
 struct AppState {
@@ -178,8 +184,11 @@ struct AppState {
 
     // UI state
     UiOverlay         overlay;
+    uint8_t           menu_tab;         // 0=GEN, 1=FTx, 2=CW, 3=STA
     int8_t            menu_cursor;
     int8_t            log_del_confirm;  // >=0 when awaiting 2nd DEL press to confirm QSO delete in VIEW_LOG
+    bool              disp_dimmed;      // True when auto-dimmer lowered backlight
+    uint32_t          last_activity_ms; // millis() of last user key / BtnA press
     char              edit_buf[24];
     uint8_t           edit_len;
     bool              ui_dirty;

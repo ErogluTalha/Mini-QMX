@@ -16,6 +16,15 @@ struct AdifLogEntry {
     char time_on[8];
 };
 
+struct AdifStats {
+    uint32_t total;
+    uint32_t ft8;
+    uint32_t ft4;
+    uint32_t cw;
+    uint32_t other;
+    uint16_t band_counts[kNumBands];
+};
+
 void storage_init();
 void storage_load_config(StationConfig* cfg);
 void storage_save_config(const StationConfig* cfg);
@@ -42,3 +51,6 @@ int  storage_load_recent_qsos(AdifLogEntry* out_entries, int max_entries, uint32
 
 // Safely delete a single QSO from /qmx_log.adi by newest-first index (0 = most recent) and rebuild B4 cache
 bool storage_delete_qso_by_newest_idx(int newest_idx, char* deleted_call_out, size_t out_len);
+
+// Compute total QSOs, mode breakdown (FT8/FT4/CW), and per-band counts from /qmx_log.adi (zero heap!)
+bool storage_compute_qso_stats(AdifStats* out);

@@ -6,7 +6,7 @@
 // M5Stack Cardputer-Adv Hardware Configuration
 // ============================================================================
 #define APP_NAME            "Mini-QMX-ADV"
-#define APP_VERSION         "1.2.4.6"
+#define APP_VERSION         "1.3.0"
 
 // Display (ST7789V2 1.14" IPS)
 #define SCREEN_W            240
