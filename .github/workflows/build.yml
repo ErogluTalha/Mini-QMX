@@ -65,10 +65,14 @@ jobs:
           tr = extract("CHANGELOG.tr.md")
           if en and tr:
               notes = (
-                  "🇬🇧 **English** &nbsp;|&nbsp; [🇹🇷 Türkçe](#-türkçe)\n\n"
+                  "<details open>\n"
+                  "<summary><strong>🇬🇧 English</strong></summary>\n\n"
                   + en
-                  + "\n\n---\n\n### 🇹🇷 Türkçe\n\n"
+                  + "\n\n</details>\n\n"
+                  "<details>\n"
+                  "<summary><strong>🇹🇷 Türkçe</strong></summary>\n\n"
                   + tr
+                  + "\n\n</details>"
               )
           else:
               notes = en or tr or f"Release {tag}"

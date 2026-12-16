@@ -77,13 +77,16 @@ jobs:
                   skipped += 1
                   continue
 
-              parts = []
               if en and tr:
                   body = (
-                      "🇬🇧 **English** &nbsp;|&nbsp; [🇹🇷 Türkçe](#-türkçe)\n\n"
+                      "<details open>\n"
+                      "<summary><strong>🇬🇧 English</strong></summary>\n\n"
                       + en
-                      + "\n\n---\n\n### 🇹🇷 Türkçe\n\n"
+                      + "\n\n</details>\n\n"
+                      "<details>\n"
+                      "<summary><strong>🇹🇷 Türkçe</strong></summary>\n\n"
                       + tr
+                      + "\n\n</details>"
                   )
               elif en:
                   body = en
