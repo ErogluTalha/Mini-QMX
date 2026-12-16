@@ -290,6 +290,9 @@ static void handle_menu_select() {
                 if (g_app.cfg.alert_beep) cw_engine_alert_beep(false);
                 app_set_toast(g_app.cfg.alert_beep ? "Alert Beep: ON" : "Alert Beep: OFF", 1600);
                 break;
+            case 9:
+                g_app.overlay = UiOverlay::HELP;
+                break;
             default:
                 g_app.overlay = UiOverlay::NONE;
                 break;
@@ -358,9 +361,6 @@ static void handle_menu_select() {
                 app_set_toast(pt, 1500);
                 break;
             }
-            case 4:
-                g_app.overlay = UiOverlay::HELP;
-                break;
             default:
                 g_app.overlay = UiOverlay::NONE;
                 break;
@@ -689,7 +689,65 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- FT8 & FT4 Mode Keybindings ---
+    // --- Unified Global Fn + <KEY> Shortcuts (Identical across FT8, FT4, CW, and WSPR!) ---
+    if (fn) {
+        char c = (char)tolower((unsigned char)first_ch);
+        bool handled = true;
+        if (c == 'x') {
+            if (is_ftx_mode(g_app.cfg.mode)) {
+                ft8_engine_clear_messages();
+                app_set_toast("RX Cleared", 1200);
+            } else if (g_app.cfg.mode == OpMode::CW) {
+                cw_engine_clear_rx();
+                app_set_toast("CW RX Cleared", 1200);
+            } else {
+                ui_clear_waterfall();
+                app_set_toast("Waterfall Cleared", 1200);
+            }
+        } else if (c == 'b') {
+            g_app.overlay     = UiOverlay::SELECT_BAND;
+            g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
+        } else if (c == 'g') {
+            qmx_cat_sync_time_from_qmx();
+        } else if (c == 'v') {
+            toggle_rx_audio();
+        } else if (c == 'l') {
+            open_view_log_overlay();
+        } else if (c == 'w') {
+            cycle_wf_palette();
+        } else if (c == '-') {
+            if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
+            storage_save_config(&g_app.cfg);
+            char gt[24];
+            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+            app_set_toast(gt, 1200);
+        } else if (c == '=') {
+            if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
+            storage_save_config(&g_app.cfg);
+            char gt[24];
+            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
+            app_set_toast(gt, 1200);
+        } else if (c == 'm') {
+            g_app.overlay     = UiOverlay::MENU;
+            g_app.menu_cursor = 0;
+        } else if (c == 'u') {
+            g_app.overlay = UiOverlay::USB_DIAG;
+        } else if (c == 'h' || c == '?') {
+            g_app.overlay = UiOverlay::HELP;
+        } else {
+            handled = false;
+        }
+        if (handled) {
+            g_app.ui_dirty = true;
+            return;
+        }
+        // If Fn was pressed in FT8/FT4/WSPR with an unmapped key, ignore safely
+        if (g_app.cfg.mode != OpMode::CW) {
+            return;
+        }
+    }
+
+    // --- FT8 & FT4 Mode-Specific Keybindings ---
     if (is_ftx_mode(g_app.cfg.mode)) {
         if (st.enter) {
             ft8_engine_reply_selected();
@@ -724,18 +782,6 @@ static void handle_keyboard() {
                 app_set_toast(ft, 1800);
                 break;
             }
-            case 'l':
-                open_view_log_overlay();
-                break;
-            case 'v':
-                toggle_rx_audio();
-                break;
-            case 'w':
-                cycle_wf_palette();
-                break;
-            case 'g':
-                qmx_cat_sync_time_from_qmx();
-                break;
             case 's': {
                 float slot_s = (g_app.cfg.mode == OpMode::FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
                 time_sync_snap_slot(slot_s);
@@ -749,25 +795,6 @@ static void handle_keyboard() {
             case ']':
                 time_sync_nudge_ms(+100);
                 app_set_toast("Clock +0.10s", 1200);
-                break;
-            case 'b':
-                g_app.overlay     = UiOverlay::SELECT_BAND;
-                g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
-                break;
-            case 'm':
-                g_app.overlay     = UiOverlay::MENU;
-                g_app.menu_cursor = 0;
-                break;
-            case 'u':
-                g_app.overlay = UiOverlay::USB_DIAG;
-                break;
-            case '?':
-            case 'h':
-                g_app.overlay = UiOverlay::HELP;
-                break;
-            case 'x':
-                ft8_engine_clear_messages();
-                app_set_toast("RX Cleared", 1200);
                 break;
             case ';':
                 if (g_app.ft8_selected_idx > 0) g_app.ft8_selected_idx--;
@@ -783,22 +810,6 @@ static void handle_keyboard() {
                 if (g_app.cfg.ft8_tx_hz < 2750) g_app.cfg.ft8_tx_hz += 25;
                 storage_save_config(&g_app.cfg);
                 break;
-            case '-': {
-                if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
-                storage_save_config(&g_app.cfg);
-                char gt[24];
-                snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
-                app_set_toast(gt, 1200);
-                break;
-            }
-            case '=': {
-                if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
-                storage_save_config(&g_app.cfg);
-                char gt[24];
-                snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
-                app_set_toast(gt, 1200);
-                break;
-            }
             default:
                 break;
         }
@@ -806,7 +817,7 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- WSPR Mode Keybindings ---
+    // --- WSPR Mode-Specific Keybindings ---
     if (g_app.cfg.mode == OpMode::WSPR) {
         char c = (char)tolower((unsigned char)first_ch);
         switch (c) {
@@ -838,33 +849,6 @@ static void handle_keyboard() {
                 if (g_app.cfg.wspr_tx_hz < 1595) g_app.cfg.wspr_tx_hz += 10;
                 storage_save_config(&g_app.cfg);
                 break;
-            case 'b':
-                g_app.overlay     = UiOverlay::SELECT_BAND;
-                g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
-                break;
-            case 'g':
-                qmx_cat_sync_time_from_qmx();
-                break;
-            case 'm':
-                g_app.overlay     = UiOverlay::MENU;
-                g_app.menu_cursor = 0;
-                break;
-            case 'u':
-                g_app.overlay = UiOverlay::USB_DIAG;
-                break;
-            case 'v':
-                toggle_rx_audio();
-                break;
-            case 'w':
-                cycle_wf_palette();
-                break;
-            case 'l':
-                open_view_log_overlay();
-                break;
-            case 'h':
-            case '?':
-                g_app.overlay = UiOverlay::HELP;
-                break;
             default:
                 break;
         }
@@ -872,23 +856,13 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- CW Mode Keybindings ---
+    // --- CW Mode-Specific Fn Keybindings ---
     if (fn) {
         char c = (char)tolower((unsigned char)first_ch);
         if (c >= '1' && c <= '4') {
             cw_engine_send_macro((uint8_t)(c - '1'));
-        } else if (c == 'l') {
+        } else if (c == 'q') {
             open_cw_log_overlay();
-        } else if (c == 'v') {
-            open_view_log_overlay();
-        } else if (c == 'b') {
-            g_app.overlay     = UiOverlay::SELECT_BAND;
-            g_app.menu_cursor = (int8_t)g_app.cfg.band_idx;
-        } else if (c == 'g') {
-            qmx_cat_sync_time_from_qmx();
-        } else if (c == 'x') {
-            cw_engine_clear_rx();
-            app_set_toast("CW RX Cleared", 1200);
         } else if (c == ';') {
             if (g_app.cfg.cw_wpm + 2 <= CW_MAX_WPM) {
                 g_app.cfg.cw_wpm += 2;
@@ -925,26 +899,6 @@ static void handle_keyboard() {
             char pt[28];
             snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
             app_set_toast(pt, 1500);
-        } else if (c == '-') {
-            if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
-            storage_save_config(&g_app.cfg);
-            char gt[24];
-            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
-            app_set_toast(gt, 1200);
-        } else if (c == '=') {
-            if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
-            storage_save_config(&g_app.cfg);
-            char gt[24];
-            snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
-            app_set_toast(gt, 1200);
-        } else if (c == 'w') {
-            cycle_wf_palette();
-        } else if (c == 'h') {
-            g_app.overlay = UiOverlay::HELP;
-        } else if (c == 'u') {
-            g_app.overlay = UiOverlay::USB_DIAG;
-        } else if (c == 'a') {
-            toggle_rx_audio();
         }
         g_app.ui_dirty = true;
         return;

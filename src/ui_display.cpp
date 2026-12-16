@@ -571,7 +571,7 @@ static void draw_decoder_ftx() {
         } else {
             s_dec_spr.drawString(is_ft4 ? "Listening FT4 (7.5s slots)..." : "Listening FT8 (15s slots)...", 36, 12);
             s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
-            s_dec_spr.drawString("[G] GPS [A] AutoDT [F] ClearTX", 28, 28);
+            s_dec_spr.drawString("[Fn+G] GPS  [A] DT  [F] ClearTX", 24, 28);
         }
     } else {
         for (int r = 0; r < vis_n; ++r) {
@@ -668,7 +668,7 @@ static void draw_decoder_cw() {
     if (rem == 0) {
         s_dec_spr.setTextColor(COL_DIM, COL_BG);
         s_dec_spr.drawString("Listening CW... Type + Enter", 28, 17);
-        s_dec_spr.drawString("[Fn+L] Log QSO  [Fn+1..4] Macro", 22, 29);
+        s_dec_spr.drawString("[Fn+Q] Log  [Fn+X] Clr  [Fn+1..4]", 18, 29);
     } else {
         for (int line = 0; line < kLines && rem > 0; ++line) {
             char row[kCols + 1];
@@ -795,28 +795,25 @@ static void draw_bottom_bar() {
                 s_last_ftx_sel  = g_app.ft8_selected_idx;
                 s_ftx_page_base = now;
             }
-            uint8_t page = (uint8_t)(((now - s_ftx_page_base) / 3000UL) % 4UL);
+            uint8_t page = (uint8_t)(((now - s_ftx_page_base) / 3000UL) % 3UL);
             char buf[44];
             if (page == 0) {
                 if (s_sel_dist_str[0] != '\0') {
-                    snprintf(buf, sizeof(buf), "1/4 %uHz %-10s ENT:Rep T:CQ",
+                    snprintf(buf, sizeof(buf), "1/3 %uHz %-10s ENT:Rep T:CQ",
                              (unsigned)g_app.cfg.ft8_tx_hz, s_sel_dist_str);
                     s_bar_spr.setTextColor(COL_CYAN, COL_BOTBAR);
                 } else {
-                    snprintf(buf, sizeof(buf), "1/4 %uHz %s ENT:Rep T:CQ N:%s",
+                    snprintf(buf, sizeof(buf), "1/3 %uHz %s ENT:Rep T:CQ N:%s",
                              (unsigned)g_app.cfg.ft8_tx_hz,
                              g_app.cfg.ft8_auto_seq ? "AUTO" : "MAN ",
                              ft8_filter_name(g_app.cfg.ft8_filter));
                     s_bar_spr.setTextColor(g_app.cfg.ft8_auto_seq ? COL_DIM : COL_ORANGE, COL_BOTBAR);
                 }
             } else if (page == 1) {
-                snprintf(buf, sizeof(buf), "2/4 E:Ev/Od Q:CQTyp ,//:Hz F:ClrTX");
-                s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-            } else if (page == 2) {
-                snprintf(buf, sizeof(buf), "3/4 G:GPS A:DT S:Snp [/]:Clk W:WF");
+                snprintf(buf, sizeof(buf), "2/3 E:Ev Q:Mod F:ClrTX A:DT ,//:Hz");
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             } else {
-                snprintf(buf, sizeof(buf), "4/4 V:Aud -/=:Gn L:Log B:Bnd X:Clr");
+                snprintf(buf, sizeof(buf), "3/3 Fn+ X:Cl B:Bn G:GP V:Au L:Lg W");
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             }
             s_bar_spr.drawString(buf, 2, 4);
@@ -827,7 +824,7 @@ static void draw_bottom_bar() {
         if (page == 0) {
             s_bar_spr.drawString("1/2 T:Arm P:dBm O:Hop F:Clr ,//:Hz", 3, 4);
         } else {
-            s_bar_spr.drawString("2/2 B:Band G:GPS V:Aud W:WF L:Log", 3, 4);
+            s_bar_spr.drawString("2/2 Fn+ B:Bn G:GP V:Au L:Lg W:WF", 3, 4);
         }
     } else {
         if (g_app.cw_practice_active) {
@@ -842,17 +839,17 @@ static void draw_bottom_bar() {
             if (page == 0) {
                 if (!g_app.cat_ready) {
                     s_bar_spr.setTextColor(COL_CYAN, COL_BOTBAR);
-                    s_bar_spr.drawString("1/3 ENT:SpkPrac Fn+1..4:Mac `:Mnu", 3, 4);
+                    s_bar_spr.drawString("1/3 ENT:SpkPrac Fn+1..4:Mac Q:Log", 3, 4);
                 } else {
                     s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-                    s_bar_spr.drawString("1/3 ENT:TX Fn+1..4:Mac Fn+L:Log", 3, 4);
+                    s_bar_spr.drawString("1/3 ENT:TX Fn+1..4:Mac Fn+Q:Log", 3, 4);
                 }
             } else if (page == 1) {
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-                s_bar_spr.drawString("2/3 Fn+;/.:WPM Fn+,//:Ptch Fn+V:Lg", 2, 4);
+                s_bar_spr.drawString("2/3 Fn+;/.:WPM Fn+,//:Ptch Fn+X:Cl", 2, 4);
             } else {
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-                s_bar_spr.drawString("3/3 Fn+A:Aud Fn+W:WF Fn+B:Bnd X:Cl", 2, 4);
+                s_bar_spr.drawString("3/3 Fn+ V:Au L:Lg B:Bn G:GP W:WF", 3, 4);
             }
         }
     }
@@ -887,10 +884,10 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.setTextDatum(TL_DATUM);
         d.drawFastHLine(ox + 4, oy + 18, ow - 8, COL_BORDER);
 
-        char items[10][34];
+        char items[11][34];
         int total = ui_menu_tab_item_count(tab);
         if (tab == 0) {
-            // GEN: General / Display / Audio
+            // GEN: General / Display / Audio / Help
             snprintf(items[0], 34, "Band     : %s", kBandPresets[g_app.cfg.band_idx].name);
             snprintf(items[1], 34, "Mode     : %s", mode_short_label(g_app.cfg.mode));
             snprintf(items[2], 34, "WF Color : %s", wf_palette_name(g_app.cfg.wf_palette));
@@ -901,6 +898,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             snprintf(items[6], 34, "RX Audio : %s (Spk/3.5mm)", g_app.cfg.rx_audio_mon ? "ON" : "OFF");
             snprintf(items[7], 34, "Spk Vol  : %u%% (RX/Prac)", (unsigned)((g_app.cfg.spk_volume * 100U + 127U) / 255U));
             snprintf(items[8], 34, "AlertBeep: %s (CQ/73)", g_app.cfg.alert_beep ? "ON" : "OFF");
+            snprintf(items[9], 34, "Keybindings Help");
         } else if (tab == 1) {
             // FTx: FT8 / FT4 / WSPR
             const char* mod_s = ft8_engine_cq_mod_str(g_app.cfg.cq_modifier);
@@ -911,12 +909,11 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             snprintf(items[4], 34, "Auto-DT Clock Sync");
             snprintf(items[5], 34, "WSPR Hop : %s", wspr_engine_hop_label(g_app.cfg.wspr_hop_mode));
         } else if (tab == 2) {
-            // CW: Morse Keyer / Macros / Help
+            // CW: Morse Keyer / Macros
             snprintf(items[0], 34, "CW Macros (1-4)");
             snprintf(items[1], 34, "Log CW QSO (-> SD ADIF)");
             snprintf(items[2], 34, "CW Speed : %u WPM", (unsigned)g_app.cfg.cw_wpm);
             snprintf(items[3], 34, "CW Pitch : %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
-            snprintf(items[4], 34, "Keybindings Help");
         } else {
             // STA: Station / Clock / Protection / Log / Stats
             char dstr[10] = {};
@@ -1215,13 +1212,15 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawString("KEYBINDINGS  ([Esc/`] Close)", ox + 8, oy + 4);
         d.drawFastHLine(ox + 4, oy + 14, ow - 8, COL_BORDER);
         d.setTextColor(COL_TEXT, 0x0861);
-        d.drawString("TAB:FT8/FT4/CW/WSPR `:Menu/Stop", ox + 6, oy + 18);
-        d.drawString("FTx: T=CQ ENT=Rep N=Flt Q=Mod", ox + 6, oy + 30);
-        d.drawString("FTx: F=ClearTX A=AutoDT V=Audio", ox + 6, oy + 42);
-        d.drawString("WF : W=Color -/==Gain G=GPS", ox + 6, oy + 54);
-        d.drawString("CW : Type+ENT Fn+1..4 Fn+A=Aud", ox + 6, oy + 66);
-        d.drawString("CW : Fn+;/ .=WPM  Fn+,/.=Pitch", ox + 6, oy + 78);
-        d.drawString("WSPR: T=Arm P=dBm O=Hop F=Clr", ox + 6, oy + 89);
+        d.drawString("TAB:Mode `:Menu/Stop BtnA:GPS", ox + 6, oy + 17);
+        d.setTextColor(COL_CYAN, 0x0861);
+        d.drawString("Fn+: X:Clr B:Bnd G:GPS V:Aud", ox + 6, oy + 28);
+        d.drawString("Fn+: L:Log W:WF -/=:Gn M/U/H", ox + 6, oy + 39);
+        d.setTextColor(COL_TEXT, 0x0861);
+        d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 50);
+        d.drawString("FTx: N:Flt F:ClrTX A:DT ,//:Hz", ox + 6, oy + 61);
+        d.drawString("CW : Fn+1..4:Mac Q:Log ;/.:WPM", ox + 6, oy + 72);
+        d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 83);
     }
 }
 
@@ -1297,10 +1296,10 @@ void ui_apply_brightness() {
 
 int ui_menu_tab_item_count(uint8_t tab) {
     switch (tab & 3U) {
-        case 0:  return 9; // GEN
-        case 1:  return 6; // FTx
-        case 2:  return 5; // CW
-        default: return 9; // STA
+        case 0:  return 10; // GEN
+        case 1:  return 6;  // FTx
+        case 2:  return 4;  // CW
+        default: return 9;  // STA
     }
 }
 

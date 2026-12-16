@@ -5,6 +5,20 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.0.1] - 2026-12-16
+### İyileştirildi (Ortak `Fn+` Kısayol Standardı & Menü Düzeni)
+- **Tüm Modlarda Ortak `Fn+` Kısayol Standardı ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - `FT8`, `FT4`, `CW` ve `WSPR` modlarının tamamında ortak işlemler aynı **`Fn+`** kombinasyonlarına bağlandı:
+    - **`Fn+X`:** RX Decode / Ekranı Temizle *(CW ekranındaki çözümlenen Mors metnini de anında siler)*
+    - **`Fn+B`:** Bant Seçimi, **`Fn+G`:** GPS Saat/Tarih Senkronu, **`Fn+V`:** RX Ses Monitörü Aç/Kapat
+    - **`Fn+L`:** QSO Log Listesi, **`Fn+W`:** Waterfall Renk Paleti, **`Fn+-` / `Fn+=`:** Waterfall Kazancı
+    - **`Fn+M`:** Menü, **`Fn+U`:** USB Diagnostics, **`Fn+H`:** Keybindings Help
+  - CW modunda QSO kaydetme kısayolu **`Fn+Q`** olarak netleştirildi (böylece `Fn+L` her modda Log Listesi, `Fn+V` her modda RX Ses olarak tutarlı çalışır).
+- **Menü & Yardım Ekranı Düzeni ([src/ui_display.cpp](src/ui_display.cpp)):**
+  - `Keybindings Help` seçeneği `CW` sekmesinden **`GEN`** sekmesine taşındı ve yardım ekranı ile alt bardaki sıralı tuş sayfaları yeni ortak `Fn+` düzenine göre güncellendi.
+
+---
+
 ## [v1.3.0] - 2026-12-16
 ### Yeni Büyük Sürüm (Kategorili Menü, Saha QoL Paketi & Sıralı Tuş Rehberi)
 - **4 Sekmeli Kategorili Ayarlar Menüsü ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
