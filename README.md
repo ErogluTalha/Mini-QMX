@@ -6,7 +6,9 @@
 
 > **Note:** This project was developed with AI assistance. Full release notes for every version are available in [CHANGELOG.md](CHANGELOG.md) and on the [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) page.
 >
-> **Field-Verified Stable Reference (`v1.2.4.5` — `16.12.2026`):** Live-tested on real **QMX+ & Cardputer-Adv** hardware across **FT8**, **FT4**, **CW**, and **WSPR-2** (including real beacon reception) — verified rock-solid. Actively testing on air as **TA1OWO** — see you on the air, 73!
+> [![Recommended Stable](https://img.shields.io/badge/Recommended%20Stable-v1.2.4.5%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5) &nbsp; [![Latest Dev](https://img.shields.io/badge/Newest%20Build-v1.3.0.2%20%5BNot%20Tested%5D-orange)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
+>
+> **Recommended for On-Air Use (`v1.2.4.5` — `16.12.2026`):** Live-tested on real **QMX+ & Cardputer-Adv** hardware across **FT8**, **FT4**, **CW**, and **WSPR-2** (including real beacon reception) — verified rock-solid. Newer releases (`v1.2.4.6+`) are marked **`Not Tested`** until verified on air. Actively testing on air as **TA1OWO** — see you on the air, 73!
 
 A standalone, **M5Launcher-compatible** amateur radio transceiver controller for the **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 keyboard, ES8311 audio, 240×135 IPS display) connected to a **QRP Labs QMX / QMX+** over a **single USB-C cable**. Features a live **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decoder & full Auto-QSO**, **WSPR-2 beacon & multi-band hopping**, **CW decoder/keyer/offline speaker practice**, and **ADIF 3.1.4 logging & statistics** — with zero Wi-Fi RF noise.
 
@@ -76,11 +78,24 @@ A standalone, **M5Launcher-compatible** amateur radio transceiver controller for
 
 ## Installation with M5Launcher & One-Click OTA Updates
 
-### Method 1: M5Launcher OTA (Direct Wireless Updates from GitHub) *(Recommended)*
+> **Which version should I install?**
+> - **Recommended (`Tested / Stable`):** Download **[Mini-QMX-ADV v1.2.4.5](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5)** (pinned as GitHub's official **`Latest`** release — field-tested on real QMX+ across FT8, FT4, CW, and WSPR-2).
+> - **Testing New Features (`Not Tested`):** Newer builds (currently **`v1.3.0.2`**) are tagged **`[Not Tested]`** / `Pre-release` until field-verified.
+
+### Method 1: M5Launcher OTA (Direct Wireless Updates from GitHub)
 *(Requires M5Launcher `v2.6.0` or newer)*
 
 Add this entry **once** inside the `"favorite"` array of **`config.conf`** on your Cardputer's MicroSD card:
 
+- **For the recommended `Tested / Stable` build (`v1.2.4.5`):**
+```json
+{
+  "name": "Mini-QMX-ADV Stable",
+  "fid": "",
+  "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/v1.2.4.5/Mini-QMX-ADV_v1.2.4.5.bin"
+}
+```
+- **For the newest bleeding-edge build (`Not Tested`, auto-updates on every push):**
 ```json
 {
   "name": "Mini-QMX-ADV Latest",
@@ -89,10 +104,10 @@ Add this entry **once** inside the `"favorite"` array of **`config.conf`** on yo
 }
 ```
 
-Whenever a new release is pushed, simply open **M5Launcher → OTA → Favorite List → `Mini-QMX-ADV Latest`** and select **Install** (or **Download** to save to SD).
+Then open **M5Launcher → OTA → Favorite List** and select **Install** (or **Download** to save to SD).
 
 ### Method 2: Manual SD Card / USB Flash
-1. Download the latest `Mini-QMX-ADV_v*.bin` from [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) (or [release/latest/Mini-QMX-ADV.bin](release/latest/Mini-QMX-ADV.bin)), copy it to `/apps/` on your MicroSD card, and launch it via M5Launcher.
+1. Download the recommended **`Tested / Stable`** binary ([Mini-QMX-ADV v1.2.4.5](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5)) from [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases), copy it to `/apps/` on your MicroSD card, and launch it via M5Launcher.
 2. Or flash directly over USB:
    ```bash
    pio run -t upload

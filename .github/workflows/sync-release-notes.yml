@@ -7,6 +7,7 @@ on:
     paths:
       - 'CHANGELOG.md'
       - 'CHANGELOG.tr.md'
+      - 'release_status.json'
       - '.github/workflows/sync-release-notes.yml'
 
 permissions:
@@ -19,7 +20,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Update existing GitHub Release descriptions (body only, assets untouched)
+      - name: Sync GitHub Release badges, status & bilingual notes (assets untouched)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -51,6 +52,11 @@ jobs:
               en_text = f.read()
           with open("CHANGELOG.tr.md", "r", encoding="utf-8") as f:
               tr_text = f.read()
+          with open("release_status.json", "r", encoding="utf-8") as f:
+              status_cfg = json.load(f)
+
+          tested_set = set(status_cfg.get("tested_stable", []))
+          latest_tested = status_cfg.get("latest_tested_stable", "")
 
           def extract_section(text, tag):
               pattern = rf"(^## \[{re.escape(tag)}\].*?)(?=^## \[|\Z)"
@@ -58,7 +64,6 @@ jobs:
               if not m:
                   return ""
               sec = m.group(1).strip()
-              # Strip trailing horizontal rule separator between changelog entries
               sec = re.sub(r"\n+---\s*$", "", sec).strip()
               return sec
 
@@ -66,10 +71,16 @@ jobs:
           updated = 0
           skipped = 0
 
+          # First pass: update every release's title, prerelease flag, and bilingual body with status badge
+          latest_rel_id = None
           for rel in releases:
               tag = rel.get("tag_name", "")
               rel_id = rel["id"]
               asset_count = len(rel.get("assets", []))
+              is_tested = tag in tested_set
+              if tag == latest_tested:
+                  latest_rel_id = rel_id
+
               en = extract_section(en_text, tag)
               tr = extract_section(tr_text, tag)
               if not en and not tr:
@@ -77,8 +88,18 @@ jobs:
                   skipped += 1
                   continue
 
+              if is_tested:
+                  badge = "![Status: Tested / Stable](https://img.shields.io/badge/Status-Tested%20%2F%20Stable-brightgreen)"
+                  new_name = f"Mini-QMX-ADV {tag} [Tested/Stable]"
+                  is_prerelease = False
+              else:
+                  badge = "![Status: Not Tested](https://img.shields.io/badge/Status-Not%20Tested-orange)"
+                  new_name = f"Mini-QMX-ADV {tag} [Not Tested]"
+                  is_prerelease = True
+
               if en and tr:
                   body = (
+                      badge + "\n\n"
                       "<details open>\n"
                       "<summary><strong>🇬🇧 English</strong></summary>\n\n"
                       + en
@@ -88,18 +109,23 @@ jobs:
                       + tr
                       + "\n\n</details>"
                   )
-              elif en:
-                  body = en
               else:
-                  body = tr
+                  body = badge + "\n\n" + (en or tr)
 
-              if (rel.get("body") or "").strip() == body.strip():
-                  print(f"OK   {tag}: already up to date (assets={asset_count})")
-                  continue
-
-              res = api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{rel_id}", {"body": body})
+              payload = {
+                  "name": new_name,
+                  "body": body,
+                  "prerelease": is_prerelease,
+              }
+              res = api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{rel_id}", payload)
               after_assets = len(res.get("assets", []))
-              print(f"UPD  {tag}: updated bilingual notes (assets before={asset_count}, after={after_assets})")
+              st_lbl = "TESTED/STABLE" if is_tested else "NOT TESTED"
+              print(f"UPD  {tag:<10} [{st_lbl}] prerelease={res.get('prerelease')} assets={asset_count}->{after_assets}")
               updated += 1
+
+          # Second pass: explicitly pin GitHub's official "Latest" badge to latest_tested_stable
+          if latest_rel_id is not None:
+              res = api_req("PATCH", f"https://api.github.com/repos/{repo}/releases/{latest_rel_id}", {"make_latest": "true"})
+              print(f"PIN  {latest_tested} -> set as official GitHub Latest release!")
 
           print(f"\nDone! Updated={updated}, Skipped={skipped}, Total={len(releases)}")

@@ -6,7 +6,9 @@
 
 > **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.tr.md](CHANGELOG.tr.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 >
-> **Doğrulanmış Stabil Referans (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
+> [![Önerilen Stabil](https://img.shields.io/badge/%C3%96nerilen%20Stabil-v1.2.4.5%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5) &nbsp; [![En Yeni Derleme](https://img.shields.io/badge/En%20Yeni%20Derleme-v1.3.0.2%20%5BNot%20Tested%5D-orange)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
+>
+> **Sahada Kullanım İçin Önerilen (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. Sonraki sürümler (`v1.2.4.6+`) sahada doğrulanana kadar **`Not Tested`** etiketiyle işaretlenir. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
 
 **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, ES8311 ses, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden; canlı **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decode & tam Auto-QSO**, **WSPR-2 beacon & çoklu bant gezme (Band Hopping)**, **CW decode/keyer/çevrimdışı hoparlör pratiği** ve **ADIF log/istatistik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
@@ -76,11 +78,24 @@
 
 ## M5Launcher ile Kurulum & Tek Tıkla OTA Güncelleme
 
-### Yöntem 1: M5Launcher OTA (İnternetten Tek Tıkla Otomatik Son Sürüm) *(Önerilen)*
+> **Hangi sürümü kurmalıyım?**
+> - **Önerilen (`Tested / Stable`):** **[Mini-QMX-ADV v1.2.4.5](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5)** (GitHub'ın resmi **`Latest`** sürümü olarak sabitlenmiştir — gerçek QMX+ üzerinde FT8, FT4, CW ve WSPR-2 doğrulanmıştır).
+> - **Yeni Özellikleri Denemek İçin (`Not Tested`):** Daha yeni sürümler (şu an **`v1.3.0.2`**) telsizde test edilip onaylanana kadar **`[Not Tested]`** / `Pre-release` olarak işaretlenir.
+
+### Yöntem 1: M5Launcher OTA (İnternetten Tek Tıkla Güncelleme)
 *(M5Launcher `v2.6.0` ve üzeri gerekir)*
 
-Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` dizisine aşağıdaki bloğu **bir kez** ekleyin:
+Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` dizisine **bir kez** ekleyin:
 
+- **Önerilen `Tested / Stable` sürüm (`v1.2.4.5`) için:**
+```json
+{
+  "name": "Mini-QMX-ADV Stable",
+  "fid": "",
+  "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/v1.2.4.5/Mini-QMX-ADV_v1.2.4.5.bin"
+}
+```
+- **En yeni geliştirme sürümü (`Not Tested`, her push'ta otomatik güncellenir) için:**
 ```json
 {
   "name": "Mini-QMX-ADV Latest",
@@ -89,10 +104,10 @@ Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` di
 }
 ```
 
-Bundan sonra her yeni sürüm çıktığında SD kartı çıkarmadan **M5Launcher → OTA → Favorite List → `Mini-QMX-ADV Latest`** seçip **Install** (veya **Download** → SD karta kaydet) demeniz yeterlidir.
+Ardından **M5Launcher → OTA → Favorite List** menüsünden **Install** (veya **Download** → SD karta kaydet) seçin.
 
 ### Yöntem 2: Manuel SD Kart / USB
-1. [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından son `Mini-QMX-ADV_v*.bin` (veya [release/latest/Mini-QMX-ADV.bin](release/latest/Mini-QMX-ADV.bin)) dosyasını indirip MicroSD kartta `/apps/` klasörüne kopyalayın ve M5Launcher'dan çalıştırın.
+1. [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından önerilen **`Tested / Stable`** sürümü ([Mini-QMX-ADV v1.2.4.5](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5)) indirip MicroSD kartta `/apps/` klasörüne kopyalayın ve M5Launcher'dan çalıştırın.
 2. Doğrudan USB ile flashlamak için:
    ```bash
    pio run -t upload
