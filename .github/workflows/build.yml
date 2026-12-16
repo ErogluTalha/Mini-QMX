@@ -63,10 +63,10 @@ jobs:
                   return re.sub(r"\n+---\s*$", "", m.group(1).strip()).strip()
           en = extract("CHANGELOG.md")
           tr = extract("CHANGELOG.tr.md")
-          status_badge = "![Status: Not Tested on QMX](https://img.shields.io/badge/Status-Not%20Tested%20on%20QMX-orange)"
+          status_badge = "![Status: Not Tested On Air](https://img.shields.io/badge/Status-Not%20Tested%20On%20Air-orange)"
           parts = tag.lstrip("vV").split(".")
           if len(parts) >= 4:
-              type_badge = "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+              type_badge = "![Type: Bugfix / Minor Change](https://img.shields.io/badge/Type-Bugfix%20%2F%20Minor%20Change-0075ca)"
           elif len(parts) == 3 and parts[2] != "0":
               type_badge = "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
           else:
@@ -89,11 +89,11 @@ jobs:
           with open("release_notes.md", "w", encoding="utf-8") as out:
               out.write(notes + "\n")
 
-      - name: Create GitHub Release (on v* tags, defaults to Not Tested on QMX until verified)
+      - name: Create GitHub Release (on v* tags, defaults to Not Tested On Air until verified)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: Mini-QMX-ADV ${{ github.ref_name }} [Not Tested on QMX]
+          name: Mini-QMX-ADV ${{ github.ref_name }} [Not Tested On Air]
           prerelease: true
           make_latest: false
           body_path: release_notes.md

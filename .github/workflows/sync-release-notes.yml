@@ -62,13 +62,13 @@ jobs:
 
           def get_type_badge(tag):
               if tag in bugfix_set:
-                  return "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+                  return "![Type: Bugfix / Minor Change](https://img.shields.io/badge/Type-Bugfix%20%2F%20Minor%20Change-0075ca)"
               if tag in feature_set:
                   return "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
-              # 4-digit convention: 2nd=Major Update, 3rd=Feature, 4th=Bugfix
+              # 4-digit convention: 2nd=Major Update, 3rd=Feature, 4th=Bugfix / Minor Change
               parts = tag.lstrip("vV").split(".")
               if len(parts) >= 4:
-                  return "![Type: Bugfix](https://img.shields.io/badge/Type-Bugfix-0075ca)"
+                  return "![Type: Bugfix / Minor Change](https://img.shields.io/badge/Type-Bugfix%20%2F%20Minor%20Change-0075ca)"
               if len(parts) == 3 and parts[2] != "0":
                   return "![Type: Feature](https://img.shields.io/badge/Type-Feature-008b8b)"
               return "![Type: Major Update](https://img.shields.io/badge/Type-Major%20Update-7c3aed)"
@@ -107,8 +107,8 @@ jobs:
                   new_name = f"Mini-QMX-ADV {tag} [Tested/Stable]"
                   is_prerelease = False
               else:
-                  status_badge = "![Status: Not Tested on QMX](https://img.shields.io/badge/Status-Not%20Tested%20on%20QMX-orange)"
-                  new_name = f"Mini-QMX-ADV {tag} [Not Tested on QMX]"
+                  status_badge = "![Status: Not Tested On Air](https://img.shields.io/badge/Status-Not%20Tested%20On%20Air-orange)"
+                  new_name = f"Mini-QMX-ADV {tag} [Not Tested On Air]"
                   is_prerelease = True
 
               type_badge = get_type_badge(tag)

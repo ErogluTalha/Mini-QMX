@@ -6,9 +6,9 @@
 
 > **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.tr.md](CHANGELOG.tr.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 >
-> [![Önerilen Stabil](https://img.shields.io/badge/%C3%96nerilen%20Stabil-v1.2.4.5%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5) &nbsp; [![En Yeni Derleme](https://img.shields.io/badge/En%20Yeni%20Derleme-v1.3.0.2%20%5BNot%20Tested%20on%20QMX%5D-orange)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
+> [![Önerilen Stabil](https://img.shields.io/badge/%C3%96nerilen%20Stabil-v1.2.4.5%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5) &nbsp; [![En Yeni Derleme](https://img.shields.io/badge/En%20Yeni%20Derleme-v1.3.0.2%20%5BNot%20Tested%20On%20Air%5D-orange)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
 >
-> **Sahada Kullanım İçin Önerilen (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. Sonraki sürümler (`v1.2.4.6+`) telsizde doğrulanana kadar **`Not Tested on QMX`** etiketiyle işaretlenir. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
+> **Sahada Kullanım İçin Önerilen (`v1.2.4.5` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. Sonraki sürümler (`v1.2.4.6+`) telsizde doğrulanana kadar **`Not Tested On Air`** etiketiyle işaretlenir. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
 
 **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, ES8311 ses, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden; canlı **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decode & tam Auto-QSO**, **WSPR-2 beacon & çoklu bant gezme (Band Hopping)**, **CW decode/keyer/çevrimdışı hoparlör pratiği** ve **ADIF log/istatistik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
@@ -80,7 +80,7 @@
 
 > **Hangi sürümü kurmalıyım?**
 > - **Önerilen (`Tested / Stable`):** **[Mini-QMX-ADV v1.2.4.5](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.5)** (GitHub'ın resmi **`Latest`** sürümü olarak sabitlenmiştir — gerçek QMX+ üzerinde FT8, FT4, CW ve WSPR-2 doğrulanmıştır).
-> - **Yeni Özellikleri Denemek İçin (`Not Tested on QMX`):** Daha yeni sürümler (şu an **`v1.3.0.2`**) telsizde test edilip onaylanana kadar **`[Not Tested on QMX]`** / `Pre-release` olarak işaretlenir.
+> - **Yeni Özellikleri Denemek İçin (`Not Tested On Air`):** Daha yeni sürümler (şu an **`v1.3.0.2`**) telsizde test edilip onaylanana kadar **`[Not Tested On Air]`** / `Pre-release` olarak işaretlenir.
 
 ### Yöntem 1: M5Launcher OTA (İnternetten Tek Tıkla Güncelleme)
 *(M5Launcher `v2.6.0` ve üzeri gerekir)*
@@ -95,7 +95,7 @@ Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` di
   "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/v1.2.4.5/Mini-QMX-ADV_v1.2.4.5.bin"
 }
 ```
-- **En yeni geliştirme sürümü (`Not Tested on QMX`, her push'ta otomatik güncellenir) için:**
+- **En yeni geliştirme sürümü (`Not Tested On Air`, her push'ta otomatik güncellenir) için:**
 ```json
 {
   "name": "Mini-QMX-ADV Latest",
