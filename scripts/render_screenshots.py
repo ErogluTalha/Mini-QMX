@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Pixel-accurate 240x135 M5Stack Cardputer-Adv UI simulator for Mini-QMX (v1.2.0).
-Uses the exact RGB565 palette, waterfall colormap, layout coordinates, and 6x8
-bitmap font metrics from src/config.h and src/ui_display.cpp, then upscales 3x
+Pixel-accurate 240x135 M5Stack Cardputer-Adv UI simulator for Mini-QMX-ADV (v1.3.0.2).
+Uses the exact RGB565 palette, Classic (WSJT-X) waterfall colormap, layout coordinates,
+and 6x8 bitmap font metrics from src/config.h and src/ui_display.cpp, then upscales 3x
 (720x405) with crisp nearest-neighbor pixels for GitHub README documentation.
 Zero third-party dependencies (stdlib only: math, os, random, struct, zlib).
 """
@@ -16,12 +16,13 @@ import zlib
 W, H = 240, 135
 SCALE = 3
 
-# Exact RGB565 colors from src/config.h
+
 def rgb565_to_rgb(c):
     r = ((c >> 11) & 0x1F) * 255 // 31
     g = ((c >> 5) & 0x3F) * 255 // 63
     b = (c & 0x1F) * 255 // 31
     return (r, g, b)
+
 
 COL_BG      = rgb565_to_rgb(0x0000)
 COL_TOPBAR  = rgb565_to_rgb(0x10A4)
@@ -41,29 +42,41 @@ COL_WHITE   = (255, 255, 255)
 COL_SPEC_BG = rgb565_to_rgb(0x0008)
 COL_SPEC_FG = rgb565_to_rgb(0x05BF)
 COL_OV_BG   = rgb565_to_rgb(0x0861)
+COL_TAB_OFF = rgb565_to_rgb(0x18E3)
+COL_TX_BG   = rgb565_to_rgb(0x3000)
 
-# Exact 256-entry waterfall LUT from src/ui_display.cpp
-def build_wf_lut():
+
+# Exact Classic (WSJT-X high-contrast) 256-entry waterfall LUT from src/ui_display.cpp
+def build_wf_lut_classic():
     lut = []
     for i in range(256):
         if i < 48:
-            r, g, b = 0, 0, (i * 150) // 48
-        elif i < 112:
+            r, g, b = 0, 0, (i * 42) // 48
+        elif i < 120:
             t = i - 48
-            r, g, b = 0, (t * 210) // 64, 150 + (t * 105) // 64
-        elif i < 176:
-            t = i - 112
-            r, g, b = (t * 255) // 64, 210 + (t * 45) // 64, 255 - (t * 255) // 64
-        elif i < 232:
-            t = i - 176
-            r, g, b = 255, 255 - (t * 255) // 56, 0
+            r = (t * 215) // 72
+            g = (t * 145) // 72
+            b = 42 - (t * 42) // 72
+        elif i < 192:
+            t = i - 120
+            r = 215 + (t * 40) // 72
+            g = 145 + (t * 105) // 72
+            b = 0
+        elif i < 236:
+            t = i - 192
+            r = 255
+            g = 250 - (t * 210) // 44
+            b = 0
         else:
-            t = i - 232
-            r, g, b = 255, (t * 255) // 24, (t * 255) // 24
+            t = i - 236
+            r = 255
+            g = 40 + (t * 215) // 20
+            b = (t * 255) // 20
         lut.append((r, g, b))
     return lut
 
-WF_LUT = build_wf_lut()
+
+WF_LUT = build_wf_lut_classic()
 
 # Standard Adafruit/M5GFX 5x7 column-major bitmap font (ASCII 32..126)
 FONT_5X7 = {
@@ -117,6 +130,7 @@ FONT_5X7 = {
     '}': (0x00,0x41,0x36,0x08,0x00), '~': (0x10,0x08,0x08,0x10,0x08),
 }
 
+
 class Canvas:
     def __init__(self, w=W, h=H, bg=COL_BG):
         self.w = w
@@ -142,12 +156,6 @@ class Canvas:
         for yy in range(max(0, y), min(self.h, y + h)):
             for xx in range(max(0, x), min(self.w, x + w)):
                 self.pset(xx, yy, col)
-
-    def rect_stroke(self, x, y, w, h, col):
-        self.hline(x, y, w, col)
-        self.hline(x, y + h - 1, w, col)
-        self.vline(x, y, h, col)
-        self.vline(x + w - 1, y, h, col)
 
     def round_rect_fill(self, x, y, w, h, r, col):
         self.rect_fill(x + 1, y, w - 2, h, col)
@@ -192,8 +200,12 @@ class Canvas:
                             self.rect_fill(cx + col_i * scale, y + row_i * scale, scale, scale, col)
             cx += 6 * scale
 
+    def text_centered(self, s, cx, cy, col, scale=1):
+        tw = len(s) * 6 * scale - scale
+        th = 7 * scale
+        self.text(s, cx - tw // 2, cy - th // 2, col, scale)
+
     def save_png(self, path, scale=SCALE, frame=True):
-        # Optional subtle Cardputer bezel frame (10 px dark aluminum border)
         pad = 10 if frame else 0
         out_w = self.w * scale + pad * 2
         out_h = self.h * scale + pad * 2
@@ -203,7 +215,7 @@ class Canvas:
         bezel_hi = bytes([56, 62, 74])
 
         for oy in range(out_h):
-            raw.append(0)  # PNG filter type 0 (None)
+            raw.append(0)
             if oy < pad or oy >= out_h - pad:
                 if oy == pad - 1 or oy == out_h - pad:
                     raw.extend(bezel_bg * (pad - 1) + bezel_hi * (self.w * scale + 2) + bezel_bg * (pad - 1))
@@ -259,16 +271,14 @@ def draw_ftx_waterfall(c, signals, tx_hz, rx_hz=None, wspr=False, seed=42):
     rng = random.Random(seed)
     c.rect_fill(0, 16, W, 10, COL_SPEC_BG)
 
-    # Generate 38 scrolling waterfall rows
     spec_avg = [0.0] * W
     for r in range(38):
         for x in range(W):
-            val = 30 + rng.randint(0, 26)
+            val = 14 + rng.randint(0, 22)
             for (shz, bw_px, amp, mode_t) in signals:
                 sx = hz_to_x(shz)
                 dist = abs(x - sx)
                 if dist <= bw_px:
-                    # Slight FSK frequency jitter row by row
                     jitter = 1.0 if mode_t == "wspr" else (0.72 + 0.28 * math.sin(r * 0.9 + x * 1.7 + shz))
                     falloff = max(0.0, 1.0 - (dist / (bw_px + 0.6)) ** 2)
                     val += int(amp * falloff * jitter)
@@ -277,7 +287,6 @@ def draw_ftx_waterfall(c, signals, tx_hz, rx_hz=None, wspr=False, seed=42):
             if r < 8:
                 spec_avg[x] += val / 8.0
 
-    # Mini spectrum trace in top 10 px
     for x in range(W):
         h = int(spec_avg[x] * 9 / 255)
         if h > 0:
@@ -290,8 +299,8 @@ def draw_ftx_waterfall(c, signals, tx_hz, rx_hz=None, wspr=False, seed=42):
         c.vline(x_lo, 16, 48, rgb565_to_rgb(0x6018))
         c.vline(x_hi, 16, 48, rgb565_to_rgb(0x6018))
         tx_x = hz_to_x(tx_hz)
-        c.tri_down(tx_x, 16, 3, 4, COL_RED)
-        c.vline(tx_x, 20, 44, COL_RED)
+        c.tri_down(tx_x, 16, 3, 4, COL_MAGENTA)
+        c.vline(tx_x, 20, 44, COL_MAGENTA)
     else:
         for hz in (500, 1000, 1500, 2000, 2500):
             c.vline(hz_to_x(hz), 24, 3, COL_DIM)
@@ -306,12 +315,19 @@ def draw_ftx_waterfall(c, signals, tx_hz, rx_hz=None, wspr=False, seed=42):
     c.hline(0, 63, W, COL_BORDER)
 
 
+def draw_tx_paused_waterfall(c, tone_hz, swr_str):
+    c.rect_fill(0, 16, W, 48, COL_TX_BG)
+    c.round_rect_stroke(2, 18, W - 4, 44, 3, COL_RED)
+    c.text_centered("TX ACTIVE - WATERFALL PAUSED", W // 2, 33, COL_YELLOW)
+    c.text_centered(f"Tone:{tone_hz}Hz   SWR:{swr_str}:1", W // 2, 48, COL_TEXT)
+    c.hline(0, 63, W, COL_BORDER)
+
+
 def draw_cw_waterfall(c, seed=77):
     rng = random.Random(seed)
     c.rect_fill(0, 16, W, 10, COL_SPEC_BG)
     cx = W // 2
-    # Realistic Morse dit/dah cadence along vertical waterfall rows
-    pattern = [1,1,1,0,1,0,1,1,1,0,1,0,0,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0,0,0,1,0,1,0,1,1,1,0]
+    pattern  = [1,1,1,0,1,0,1,1,1,0,1,0,0,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0,0,0,1,0,1,0,1,1,1,0]
     side_pat = [0,1,0,1,1,1,0,0,1,1,1,0,1,0,1,0,0,0,1,1,1,0,1,0,1,1,1,0,1,0,0,1,0,1,1,1,0,0]
 
     spec = [0.0] * W
@@ -319,11 +335,11 @@ def draw_cw_waterfall(c, seed=77):
         on_main = pattern[r]
         on_side = side_pat[r]
         for x in range(W):
-            val = 28 + rng.randint(0, 22)
+            val = 14 + rng.randint(0, 18)
             if on_main and abs(x - cx) <= 4:
-                val += int(205 * (1.0 - (abs(x - cx) / 4.8) ** 2))
+                val += int(215 * (1.0 - (abs(x - cx) / 4.8) ** 2))
             if on_side and abs(x - (cx + 46)) <= 3:
-                val += int(135 * (1.0 - (abs(x - (cx + 46)) / 3.8) ** 2))
+                val += int(145 * (1.0 - (abs(x - (cx + 46)) / 3.8) ** 2))
             val = max(0, min(255, val))
             c.pset(x, 26 + r, WF_LUT[val])
             if r < 6:
@@ -335,7 +351,6 @@ def draw_cw_waterfall(c, seed=77):
             c.vline(x, 26 - h, h, COL_SPEC_FG)
             c.pset(x, 26 - h, COL_CYAN)
 
-    # CW Filter passband bracket (+/-10 px around center)
     c.vline(cx - 10, 16, 48, COL_GREEN)
     c.vline(cx + 10, 16, 48, COL_GREEN)
     c.hline(cx - 10, 16, 21, COL_GREEN)
@@ -348,11 +363,11 @@ def draw_bottom_bar(c, text, fg=COL_DIM, bg=COL_BOTBAR):
     c.hline(0, 119, W, COL_BORDER)
     if bg != COL_BOTBAR:
         c.rect_fill(0, 120, W, 15, bg)
-    c.text(text, 3, 123, fg)
+    c.text(text, 2, 123, fg)
 
 
 # ----------------------------------------------------------------------------
-# 1. FT8 Mode Screenshot
+# 1. FT8 Mode Screenshot (Classic WF + Priority List + Distance/Azimuth + Filter)
 # ----------------------------------------------------------------------------
 def render_ft8(out_path):
     c = Canvas()
@@ -360,21 +375,21 @@ def render_ft8(out_path):
                  "14.0740", "Q:S7", COL_GREEN, 88, "20:32:09 G", COL_GREEN, 0.62, COL_GREEN)
 
     signals = [
-        (520, 3, 120, "ft8"),
-        (910, 3, 175, "ft8"),
-        (1420, 3, 195, "ft8"),
-        (1850, 3, 160, "ft8"),
-        (2150, 3, 130, "ft8"),
-        (2480, 3, 105, "ft8"),
+        (520, 3, 130, "ft8"),
+        (910, 3, 180, "ft8"),
+        (1420, 3, 215, "ft8"),
+        (1850, 3, 190, "ft8"),
+        (2150, 3, 145, "ft8"),
+        (2480, 3, 115, "ft8"),
     ]
     draw_ftx_waterfall(c, signals, tx_hz=1500, rx_hz=1420)
 
-    # Decoder pane (y=64..118)
+    # Priority-sorted list: Calling Me (Yellow) -> New CQ (Green) -> Worked B4 (Lavender)
     rows = [
-        (" -8 1420 CQ POTA DL3XYZ JO52",  COL_GREEN,  True),
         ("-12 1850 TA1QMX W1AW R-09",     COL_YELLOW, False),
+        (" -8 1420 CQ POTA DL3XYZ JO52",  COL_GREEN,  True),
         (" -4  910*CQ DX G4ABC IO91",     COL_B4,     False),
-        ("-15 2150 IZ5KLM F5RST RR73",    COL_TEXT,   False),
+        ("-15 2150 CQ OH2BH KP20",        COL_GREEN,  False),
     ]
     for i, (txt, fg, sel) in enumerate(rows):
         y = 66 + i * 13
@@ -382,12 +397,16 @@ def render_ft8(out_path):
             c.rect_fill(0, y - 1, W, 13, COL_SEL_BG)
         c.text(txt, 2, y + 1, fg)
 
-    draw_bottom_bar(c, "E 1500Hz: DL3XYZ TA1QMX KN41", COL_ORANGE)
+    # Active Filter Badge [NEW]
+    c.round_rect_fill(204, 65, 34, 11, 2, rgb565_to_rgb(0x0320))
+    c.text("NEW", 210, 67, COL_WHITE)
+
+    draw_bottom_bar(c, "1/3 1500Hz 1840km NW  ENT:Rep T:CQ", COL_CYAN)
     c.save_png(out_path)
 
 
 # ----------------------------------------------------------------------------
-# 2. CW Mode Screenshot (Decoder + Keyer)
+# 2. CW Mode Screenshot (Decoder + Live TX WPM Indicator + Paged Keybar)
 # ----------------------------------------------------------------------------
 def render_cw(out_path):
     c = Canvas()
@@ -404,79 +423,131 @@ def render_cw(out_path):
     c.text("NAME HANS QTH MUNICH HW? BK", 2, 98, COL_GREEN)
 
     c.rect_fill(0, 108, W, 11, COL_TOPBAR)
-    c.text("TX> TU HANS UR 599 KN41 73 SK_", 2, 110, COL_YELLOW)
+    c.text("TX(18W)> TU HANS UR 599 KN41_", 2, 110, COL_YELLOW)
 
-    draw_bottom_bar(c, "[ENT]TX [Fn+L]Log [Fn+1..4]Mac [`]Mnu", COL_DIM)
+    draw_bottom_bar(c, "2/3 Fn+;/.:WPM Fn+,//:Ptch Fn+X:Cl", COL_DIM)
     c.save_png(out_path)
 
 
 # ----------------------------------------------------------------------------
-# 3. WSPR-2 Beacon Mode Screenshot (Active TX + SWR Telemetry)
+# 3. WSPR-2 Beacon Mode Screenshot (TX Paused Waterfall + Band Hopping + SWR)
 # ----------------------------------------------------------------------------
 def render_wspr(out_path):
     c = Canvas()
     draw_top_bar(c, "TX!", COL_RED, COL_WHITE,
                  "14.0956", "SW1.1", COL_GREEN, 86, "20:34:58 G", COL_GREEN, 0.49, COL_RED)
 
-    signals = [
-        (1435, 1, 120, "wspr"),
-        (1500, 1, 210, "wspr"),
-        (1555, 1, 140, "wspr"),
-    ]
-    draw_ftx_waterfall(c, signals, tx_hz=1500, wspr=True, seed=99)
+    draw_tx_paused_waterfall(c, 1500, "1.14")
 
-    c.text("WSPR-2 BEACON  (QMX+ Direct FSK)", 4, 66, COL_MAGENTA)
+    c.text("WSPR-2 BEACON   Hop:40/30/20m", 4, 66, COL_MAGENTA)
     c.hline(0, 76, W, rgb565_to_rgb(0x2104))
     c.text("Msg : TA1QMX  KN41  37 dBm", 4, 80, COL_TEXT)
     c.text("Freq: 14.097100 MHz (1500Hz)", 4, 92, COL_CYAN)
     c.text("TX SYM  84/162  SWR:1.14  Sent:3", 4, 106, COL_RED)
 
-    draw_bottom_bar(c, "[T]Arm [,/.]Hz [F]Clr [P]dBm [B]Bnd", COL_DIM)
+    draw_bottom_bar(c, "1/2 T:Arm P:dBm O:Hop F:Clr ,//:Hz", COL_DIM)
     c.save_png(out_path)
 
 
 # ----------------------------------------------------------------------------
-# 4. Zero-Flicker Settings Menu Overlay Screenshot
+# 4-7. 4-Tab Categorized Settings Menu (GEN | FTx | CW | STA)
 # ----------------------------------------------------------------------------
-def render_menu(out_path):
+def render_menu_tab(out_path, active_tab, items, sel_idx):
     c = Canvas()
     draw_top_bar(c, "FT8", rgb565_to_rgb(0x03EF), COL_WHITE,
                  "14.0740", "Q:S7", COL_GREEN, 88, "20:35:22 G", COL_GREEN, 0.35, COL_GREEN)
 
-    # Dim background waterfall
     signals = [(910, 3, 120, "ft8"), (1420, 3, 145, "ft8"), (1850, 3, 130, "ft8")]
     draw_ftx_waterfall(c, signals, tx_hz=1500, rx_hz=1420)
 
-    # 220x100 Double-Buffered Settings Overlay
     ox, oy, ow, oh = 10, 18, 220, 100
     c.round_rect_fill(ox, oy, ow, oh, 4, COL_OV_BG)
     c.round_rect_stroke(ox, oy, ow, oh, 4, COL_CYAN)
-    c.text("QMX+ SETTINGS  (Up/Dn + Enter)", ox + 8, oy + 5, COL_CYAN)
-    c.hline(ox + 4, oy + 15, ow - 8, COL_BORDER)
 
-    items = [
-        ("Mode     : FT8", False),
-        ("CQ Type  : CQ POTA", False),
-        ("FTx Slot : EVEN", False),
-        ("Auto QSO : ON", False),
-        ("SWR Guard: 2.50:1", True),
-        ("Spk Vol  : 63% (CW Prac)", False),
-    ]
-    for i, (label, sel) in enumerate(items):
-        y = oy + 20 + i * 13
+    labels = ["GEN", "FTx", "CW", "STA"]
+    tw = 51
+    for t, lbl in enumerate(labels):
+        tx = ox + 5 + t * (tw + 2)
+        act = (t == active_tab)
+        tbg = COL_CYAN if act else COL_TAB_OFF
+        tfg = COL_BG   if act else COL_TEXT
+        c.round_rect_fill(tx, oy + 3, tw, 13, 2, tbg)
+        c.text_centered(lbl, tx + tw // 2, oy + 9, tfg)
+    c.hline(ox + 4, oy + 18, ow - 8, COL_BORDER)
+
+    for i, label in enumerate(items[:5]):
+        y = oy + 21 + i * 12
+        sel = (i == sel_idx)
         if sel:
-            c.rect_fill(ox + 4, y - 1, ow - 8, 12, COL_SEL_BG)
+            c.rect_fill(ox + 4, y - 1, ow - 8, 11, COL_SEL_BG)
         c.text(label, ox + 10, y + 1, COL_YELLOW if sel else COL_TEXT)
 
-    draw_bottom_bar(c, "1500Hz [T]CQ [F]Clr [A]DT [Q]Mod [L]Log", COL_DIM)
+    c.hline(ox + 4, oy + 84, ow - 8, COL_BORDER)
+    c.text("[,//]Tab [;/.]Up/Dn [ENT]Sel", ox + 18, oy + 87, COL_DIM)
+
+    draw_bottom_bar(c, "1/3 1500Hz AUTO ENT:Rep T:CQ N:ALL", COL_DIM)
+    c.save_png(out_path)
+
+
+# ----------------------------------------------------------------------------
+# 8. QSO Stats Overlay Screenshot
+# ----------------------------------------------------------------------------
+def render_qso_stats(out_path):
+    c = Canvas()
+    draw_top_bar(c, "FT8", rgb565_to_rgb(0x03EF), COL_WHITE,
+                 "14.0740", "Q:S7", COL_GREEN, 88, "20:36:10 G", COL_GREEN, 0.55, COL_GREEN)
+
+    signals = [(910, 3, 120, "ft8"), (1420, 3, 145, "ft8"), (1850, 3, 130, "ft8")]
+    draw_ftx_waterfall(c, signals, tx_hz=1500, rx_hz=1420)
+
+    ox, oy, ow, oh = 10, 18, 220, 100
+    c.round_rect_fill(ox, oy, ow, oh, 4, COL_OV_BG)
+    c.round_rect_stroke(ox, oy, ow, oh, 4, COL_CYAN)
+    c.text("QSO STATS   Total: 28", ox + 8, oy + 5, COL_CYAN)
+    c.hline(ox + 4, oy + 15, ow - 8, COL_BORDER)
+
+    c.text("FT8: 19    FT4: 5     CW: 4", ox + 10, oy + 20, COL_YELLOW)
+    c.hline(ox + 4, oy + 31, ow - 8, COL_BORDER)
+
+    bands = [("40m :9", 0, 0), ("30m :2", 1, 0), ("20m :14", 2, 0),
+             ("15m :2", 0, 1), ("10m :1", 1, 1)]
+    for txt, col_i, row_i in bands:
+        c.text(txt, ox + 10 + col_i * 68, oy + 36 + row_i * 15, COL_GREEN)
+
+    c.hline(ox + 4, oy + 84, ow - 8, COL_BORDER)
+    c.text("[L] View Log    [ENT/`] Close", ox + 18, oy + 87, COL_DIM)
+
+    draw_bottom_bar(c, "3/3 X:Cl B:Bn G:GP V:Au L:Lg W:WF", COL_DIM)
     c.save_png(out_path)
 
 
 if __name__ == "__main__":
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out_dir = os.path.join(root, "docs", "screenshots")
+
     render_ft8(os.path.join(out_dir, "01_ft8_qso.png"))
     render_cw(os.path.join(out_dir, "02_cw_decoder.png"))
     render_wspr(os.path.join(out_dir, "03_wspr_beacon.png"))
-    render_menu(os.path.join(out_dir, "04_settings_menu.png"))
-    print("Generated 4 simulated Cardputer-Adv UI screenshots in:", out_dir)
+
+    render_menu_tab(
+        os.path.join(out_dir, "04_menu_gen.png"), 0,
+        ["Band     : 20m", "Mode     : FT8", "WF Color : Classic", "WF Contr : Sharp (G:25)", "Bright   : 75%"],
+        2
+    )
+    render_menu_tab(
+        os.path.join(out_dir, "05_menu_ftx.png"), 1,
+        ["CQ Type  : CQ POTA", "FTx Slot : EVEN", "Auto QSO : ON", "RX Filter: NEW (ALL/CQ/NEW)", "WSPR Hop : 40/30/20m"],
+        3
+    )
+    render_menu_tab(
+        os.path.join(out_dir, "06_menu_cw.png"), 2,
+        ["CW Macros (1-4)", "Log CW QSO (-> SD ADIF)", "CW Speed : 18 WPM", "CW Pitch : 700 Hz"],
+        2
+    )
+    render_menu_tab(
+        os.path.join(out_dir, "07_menu_sta.png"), 3,
+        ["Callsign : TA1QMX", "Grid     : KN41", "Sync QMX+ GPS (TM/GP;)", "UTC Date : 20261216 GPS", "SWR Guard: 2.50:1"],
+        4
+    )
+    render_qso_stats(os.path.join(out_dir, "08_qso_stats.png"))
+    print("Generated 8 v1.3.0.2 screenshots in", out_dir)

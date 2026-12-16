@@ -2,71 +2,92 @@
 
 > **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.md](CHANGELOG.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 
-**M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden, canlı renkli **waterfall**, **FT8/FT4 decode/TX (Oto-QSO)**, **WSPR-2 beacon** ve **CW decode/TX/pratik** özellikli, **M5Launcher uyumlu** standalone uygulama.
+**M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, ES8311 ses, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden; canlı **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decode & tam Auto-QSO**, **WSPR-2 beacon & çoklu bant gezme (Band Hopping)**, **CW decode/keyer/çevrimdışı hoparlör pratiği** ve **ADIF log/istatistik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
 ---
 
-## Ekran Önizlemeleri *(240×135 IPS Simülasyonu)*
+## Ekran Önizlemeleri *(240×135 IPS — v1.3.0.2)*
 
-| FT8 Modu (Waterfall + Auto-QSO + Worked-B4) | CW Modu (Decoder + Klavye Keyer / Pratik) |
+### Mod & İstatistik Ekranları
+| FT8 Modu *(Classic WF + Mesafe/Yön + Filtre)* | CW Modu *(Decoder + Canlı TX WPM + Keyer)* |
 | :---: | :---: |
 | ![FT8 Mode](docs/screenshots/01_ft8_qso.png) | ![CW Mode](docs/screenshots/02_cw_decoder.png) |
-| **WSPR-2 Beacon Modu (Canlı TX & SWR)** | **Ayarlar Menüsü (SWR Guard & Hoparlör)** |
-| ![WSPR Mode](docs/screenshots/03_wspr_beacon.png) | ![Settings Menu](docs/screenshots/04_settings_menu.png) |
+| **WSPR-2 Beacon *(TX Pause + Band Hopping + SWR)*** | **QSO İstatistik Ekranı *(Mod & Bant Özeti)*** |
+| ![WSPR Mode](docs/screenshots/03_wspr_beacon.png) | ![QSO Stats](docs/screenshots/08_qso_stats.png) |
+
+### 4 Sekmeli Kategorili Ayarlar Menüsü (`GEN | FTx | CW | STA`)
+| `GEN` *(Genel, Waterfall, Parlaklık & Ses)* | `FTx` *(FT8/FT4, Filtre, Auto-DT & WSPR Hop)* |
+| :---: | :---: |
+| ![Menu GEN](docs/screenshots/04_menu_gen.png) | ![Menu FTx](docs/screenshots/05_menu_ftx.png) |
+| **`CW` *(Makrolar, CW Log, Hız & Pitch)*** | **`STA` *(İstasyon, GPS, SWR Guard & Log/Stats)*** |
+| ![Menu CW](docs/screenshots/06_menu_cw.png) | ![Menu STA](docs/screenshots/07_menu_sta.png) |
 
 ---
 
-## Özellikler
+## Öne Çıkan Özellikler
 
-- **Tek USB-C Kablo (ESP32-S3 USB-OTG Host):**
-  - **USB CDC-ACM (CAT):** Frekans (`FA`), Mod (`MD6`/`MD3`), CW Hız (`KS`), CW Gönderim (`KY`), Saat/GPS (`TM`), doğrudan saf FSK FT8 ton üretimi (`TX` + `TA` + Blackman-Harris `TA0`/`RX`).
-  - **USB UAC 1.0 (48 kHz 24-bit Ses Girişi):** QMX+ ses akışını canlı olarak alır, 12 kHz (Waterfall + CW + **opsiyonel ES8311 Hoparlör/3.5mm RX Ses Monitörü**) ve 6 kHz (`ft8_lib`) hatlarına anti-aliasing filtre ile böler.
-- **Canlı Renkli Waterfall & Spektrum (240×48):**
-  - **FT8 Modu:** 200–3000 Hz arası 1024-noktalı FFT waterfall, kırmızı TX ton imleci ve yeşil seçili istasyon işareti.
-  - **CW Modu:** Seçili CW pitch etrafında ±700 Hz yakınlaştırılmış waterfall ve sarı/yeşil filtre bandı göstergesi.
-- **FT8 & FT4 Decoder / Auto-QSO (`ft8_lib`):**
-  - Wi-Fi gerektirmeden ESP32-S3 dahili SRAM'inde gerçek zamanlı 15 sn (FT8) ve 7.5 sn (FT4) çözümleme.
-  - Seçili CQ istasyonuna `Enter` ile otomatik yanıt ve tam QSO akışı (`Grid → RPT → R+RPT → RR73 → 73`).
-  - **Auto-DT (`A`)**: GPS kilidi yoksa çözümlenen istasyonların ortanca DT sapmasıyla saati otomatik ±0.1 sn içine hizalar.
-  - **Find Clear TX (`F`)**: Son 15 sn spektrumundan en boş 50/80 Hz aralığı bulup TX imlecini taşır.
-  - **Özel CQ (`Q`) & Worked-B4**: `CQ DX` / `CQ POTA` / `CQ SOTA` seçimi ve `/qmx_log.adi` üzerinden daha önce çalışılmış istasyonları (`*`) işaretleme.
-- **WSPR-2 Beacon Modu:**
-  - Tam K1JT WSPR-2 (162 sembol, 1.4648 Hz aralıklı 4-FSK) kodlayıcı; QMX+ kesirli `TA;` komutuyla çift dakikalarda 2 dakikalık yayılım (propagation) testi.
-- **Saha Güvenliği, Telemetri & ADIF Log Görüntüleyici:**
-  - Üst barda **Cardputer-Adv batarya %**, QMX+ canlı **S-Metre (`SM;`)** ve TX'te canlı **SWR (`SW;`)**.
-  - **Yüksek SWR Koruması** (ayarlanabilir `2.00 / 2.50 / 3.00 / OFF`): Eşik aşılırsa BS170 son katı korumak için TX'i anında keser.
-  - FT8/FT4 otomatik loglama, CW için manuel `Fn+L` QSO loglama ve SD karttaki `/qmx_log.adi` kayıtlarını ekrandan inceleme (`L`).
-- **CW Decoder, Klavye Keyer & Çevrimdışı Pratik Modu:**
-  - Goertzel dar-bant ton detektörü, gürültü tabanı takibi, adaptif WPM (8–40 WPM) çözümleme.
-  - Cardputer-Adv QWERTY klavyeden yazıp `Enter` ile QMX+ dahili keyer (`KY`) üzerinden gönderim + 4 hazır makro (`Fn+1..4`).
-  - **CAT yokken otomatik CW Pratik (Hoparlör / 3.5mm Kulaklık):** QMX+ bağlı değilken CW modunda yazılan metinleri ve makroları Cardputer-Adv ES8311 hoparlöründen veya 3.5mm kulaklık çıkışından seçili Pitch (`400–1000 Hz`) ve WPM hızında gerçek zamanlı Mors sesi olarak çalar (`Menü → Spk Vol` ile ses seviyesi ayarlanabilir, `` ` `` ile anında durdurulabilir).
-- **Zaman Senkronizasyonu (Wi-Fi'siz Saha Kullanımı):**
-  - **QMX+ GPS/RTC:** `G` (veya Cardputer-Adv üstündeki `BtnA/G0`) tuşuyla `TM;` komutu üzerinden saniye geçiş kenarına (~±35 ms hassasiyetle) otomatik kilitlenir.
-  - **Manuel:** Menüden UTC `HHMMSS` girişi, `S` ile 15 sn slot sınırına hizalama, `[` / `]` ile ±0.1 sn ince ayar.
+- **Tek USB-C Kablo (ESP32-S3 USB-OTG Host — Sıfır Wi-Fi/RF Gürültüsü):**
+  - **USB CDC-ACM (CAT):** Frekans (`FA`), Mod (`MD6`/`MD3`), CW Hız (`KS`), CW Gönderim (`KY`), GPS Saat & Tarih (`TM;` / `GP;`), S-Metre (`SM;`), canlı TX SWR (`SW;`), doğrudan saf FSK ton üretimi (`TX` + `TA` + Blackman-Harris `TA0`/`RX`).
+  - **USB UAC 1.0 (48 kHz 24-bit Ses Girişi):** QMX+ ses akışını canlı alır, 12 kHz (Waterfall + CW + **açılıp kapanabilir ES8311 Hoparlör / 3.5mm RX Ses Monitörü**) ve 6 kHz (`ft8_lib`) hatlarına böler.
+- **Canlı Waterfall, Palet & Kontrast Ayarları:**
+  - 4 renk paleti (**`Classic`** WSJT-X, **`Mono`**, **`Green`**, **`Rainbow`**) + 3 kontrast seviyesi (**`Normal`**, **`Sharp`**, **`Ultra`**) + anlık kazanç (`-`/`=`).
+  - Gönderim (TX) sırasında waterfall otomatik duraklatılarak temiz **`TX ACTIVE - WATERFALL PAUSED`** (ton + canlı SWR) paneli gösterilir.
+- **FT8 & FT4 Decoder / Tam Auto-QSO (`ft8_lib`):**
+  - Sıfır bellek parçalanmalı kalıcı havuz ile kesintisiz 15 sn (FT8) ve 7.5 sn (FT4) çözümleme.
+  - Her döngüde liste otomatik yenilenir ve öncelik sırasıyla dizilir: **Bana Cevap Verenler (Sarı) → Yeni CQ (Yeşil) → Worked-B4 (`*`) → Diğer**.
+  - **Mesafe & Pusula Yönü:** Kendi Grid'iniz ile seçili istasyonun Grid'inden anlık mesafe ve yön (`1840km NW`).
+  - **Liste Filtresi (`N`):** **`ALL` / `CQ` / `NEW`** (sadece çalışılmamış CQ'lar; sizi çağıranlar her filtrede en üstte kalır).
+  - **Uyarı Bipi (`AlertBeep`):** Sizi çağıran istasyon çözüldüğünde tek bip, QSO tamamlandığında çift tonlu onay sesi.
+  - **Auto-DT (`A`)**, **Find Clear TX (`F`)**, **Özel CQ (`Q`: `CQ / DX / POTA / SOTA`)** ve **Worked-B4**.
+- **WSPR-2 Beacon & Çoklu Bant Gezme (Band Hopping):**
+  - Tam K1JT WSPR-2 (162 sembol, 1.4648 Hz aralıklı 4-FSK) kodlayıcı — gerçek beaconlarla doğrulanmış gönderim.
+  - **Band Hopping (`O`):** **`OFF` / `40/30/20m` / `20/17/15/10m` / `80-10m(6B)`** presetleriyle her tamamlanan beacon sonrası otomatik sonraki banda geçer ve QMX+ VFO'sunu ayarlar.
+- **CW Decoder, Klavye Keyer, Açılış Mors & Çevrimdışı Pratik:**
+  - Goertzel dar-bant ton detektörü, adaptif WPM (8–40 WPM), canlı TX hız göstergesi (`TX(18W)>`), anlık WPM/Pitch bildirimleri ve 4 hazır makro (`Fn+1..4`).
+  - **Açılışta Mors Çağrı İşareti:** Uygulama açılırken çağrı işaretiniz Mors koduyla çalınır ve her harfin ardından ekranda büyük puntoda belirir *(herhangi bir tuşla atlanabilir)*.
+  - **CAT yokken otomatik CW Pratik:** QMX+ bağlı değilken yazılan metinler ve makrolar ES8311 hoparlör / 3.5mm çıkışından gerçek zamanlı Mors sesi olarak çalınır.
+- **4 Sekmeli Kategorili Menü, Sıralı Tuş Rehberi & Pil Tasarrufu:**
+  - **`GEN | FTx | CW | STA`** sekmeli menü (`,` / `/` veya `Tab` ile sekme geçişi).
+  - Alt barda her modun tüm kısayollarını 3 saniyede bir net sayfalar halinde gösteren **animasyonsuz sıralı tuş rehberi**.
+  - Ekran parlaklığı (**`%25–%100`**) ve güvenli **otomatik karartma (`Auto-Dim: OFF / 30s / 60s / 120s`)**.
+- **Saha Güvenliği, ADIF 3.1.4 Log, Silme & QSO İstatistikleri:**
+  - Üst barda batarya %, QMX+ S-Metre (`SM;`), TX SWR (`SW;`) ve ayarlanabilir **Yüksek SWR Koruması (`2.00 / 2.50 / 3.00 / OFF`)**.
+  - QMX+ GPS tarih (`GP;`) + QSO sonrası tarih giriş desteği ile tam LoTW/QRZ uyumlu **`<QSO_DATE:8>`** içeren `/qmx_log.adi` kayıtları.
+  - **Log Görüntüleyici** içinden güvenli 2 adımlı **`DEL`** onayıyla QSO silme + **QSO Stats** (toplam, mod ve bant bazlı özet).
 
 ---
 
 ## Donanım Bağlantısı (QMX+ ↔ Cardputer-Adv)
 
 1. QMX+ cihazınızı kendi 9–12V beslemesiyle açın (USB üzerinden güç çekmez).
-2. Cardputer-Adv USB-C portuna bir **USB-C OTG dönüştürücü (Host)** + **USB-A ↔ USB-C veri kablosu** (veya OTG destekli C-to-C kablo) ile QMX+ USB-C portuna bağlayın.
+2. Cardputer-Adv USB-C portunu doğrudan **USB-C ↔ USB-C veri kablosu** (veya USB-C OTG + A-to-C kablo) ile QMX+ USB-C portuna bağlayın.
 3. QMX+ menüsünde:
-   - `System Config → GPS/Clock` (dahili GPS varsa saat otomatik güncellenir)
-   - `Audio` çıkışı standart ses modunda (I/Q kapalı) olmalıdır.
-4. Bağlantı kurulduğunda üst çubukta yeşil **`QMX`** simgesi görünür ve QMX+ saati otomatik çekilir.
+   - `System Config → GPS/Clock` (dahili GPS varsa saat ve tarih otomatik çekilir)
+   - `Audio` çıkışı standart ses modunda (`IQ mode: OFF`) olmalıdır.
+4. Bağlantı kurulduğunda üst çubukta yeşil **`QMX`** / **`Q:S7`** göstergesi belirir ve QMX+ saati otomatik senkronlanır.
 
 ---
 
-## M5Launcher ile Uygulama Olarak Çalıştırma
+## M5Launcher ile Kurulum & Tek Tıkla OTA Güncelleme
 
-Derleme sonrasında oluşan binary dosya:
-```
-release/Mini-QMX-ADV.bin
+### Yöntem 1: M5Launcher OTA (İnternetten Tek Tıkla Otomatik Son Sürüm) *(Önerilen)*
+*(M5Launcher `v2.6.0` ve üzeri gerekir)*
+
+Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` dizisine aşağıdaki bloğu **bir kez** ekleyin:
+
+```json
+{
+  "name": "Mini-QMX-ADV Latest",
+  "fid": "",
+  "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/latest/Mini-QMX-ADV.bin"
+}
 ```
 
-1. MicroSD kartta `/apps/` klasörüne `Mini-QMX-ADV.bin` (veya sürümlü `Mini-QMX-ADV_v1.2.4.4.bin`) dosyasını kopyalayın.
-2. Cardputer-Adv üzerinde **M5Launcher** menüsünden `SD → apps → Mini-QMX-ADV.bin` seçip çalıştırın.
-3. İsteğe bağlı olarak doğrudan USB ile flashlamak için:
+Bundan sonra her yeni sürüm çıktığında SD kartı çıkarmadan **M5Launcher → OTA → Favorite List → `Mini-QMX-ADV Latest`** seçip **Install** (veya **Download** → SD karta kaydet) demeniz yeterlidir.
+
+### Yöntem 2: Manuel SD Kart / USB
+1. [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından son `Mini-QMX-ADV_v*.bin` (veya [release/latest/Mini-QMX-ADV.bin](release/latest/Mini-QMX-ADV.bin)) dosyasını indirip MicroSD kartta `/apps/` klasörüne kopyalayın ve M5Launcher'dan çalıştırın.
+2. Doğrudan USB ile flashlamak için:
    ```bash
    pio run -t upload
    ```
@@ -75,49 +96,52 @@ release/Mini-QMX-ADV.bin
 
 ## Klavye Kısayolları
 
-### Genel
-| Tuş | İşlev |
-|---|---|
-| `TAB` | **FT8 → FT4 → CW → WSPR** mod geçişi (QMX+ `MD6;` / `MD3;` + band frekansı) |
-| `` ` `` (Esc) | TX/Pratik aktifse **ACİL DURDUR**, değilse **Ayarlar Menüsü** |
-| `BtnA` (G0) | QMX+ GPS/RTC saatini anında senkronize et (`TM;`) |
+### Global & Ortak Kısayollar *(FT8 / FT4 / WSPR'da Tek Tuş, CW'de Birebir Aynı Harfler `Fn+` ile)*
+| FT8 / FT4 / WSPR | CW Modu | İşlev |
+|---|---|---|
+| `TAB` | `TAB` | **FT8 → FT4 → CW → WSPR** mod geçişi |
+| `` ` `` (Esc) | `` ` `` (Esc) | TX/Pratik aktifse **ACİL DURDUR**, değilse **Ayarlar Menüsü** |
+| `BtnA` (G0) | `BtnA` (G0) | QMX+ GPS Saat & Tarih senkronu (`TM;` / `GP;`) |
+| `X` | `Fn + X` | **RX Decode / Ekranı Temizle** |
+| `B` | `Fn + B` | Band seçici (`160m – 6m`) |
+| `G` | `Fn + G` | QMX+ GPS Saat & Tarih senkronu |
+| `V` | `Fn + V` | **RX Ses Monitörü** (Hoparlör / 3.5mm) Aç/Kapat |
+| `L` | `Fn + L` | SD Kart **ADIF QSO Log Görüntüleyici** (`DEL`×2 ile QSO silme) |
+| `W` | `Fn + W` | **Waterfall Renk Paleti** (`Classic / Mono / Green / Rainbow`) |
+| `-` / `=` | `Fn + -` / `Fn + =` | Waterfall kazancı `-5` / `+5` |
+| `M` | `Fn + M` | 4 Sekmeli Ayarlar Menüsü (`,` / `/` veya `Tab` ile sekme değiştir) |
+| `U` / `H` | `Fn + U` / `Fn + H` | **USB Diagnostics** / **Keybindings Help** |
 
-### FT8 / FT4 Modu
+### FT8 / FT4 Moduna Özel Tuşlar
 | Tuş | İşlev |
 |---|---|
-| `;` / `.` | Çözümlenen mesajlarda Yukarı / Aşağı seç |
+| `;` / `.` | Çözümlenen istasyonlarda Yukarı / Aşağı seç *(alt barda mesafe & yönü gösterir)* |
 | `Enter` | Seçili istasyona yanıt ver ve **Auto-QSO** başlat |
 | `T` veya `C` | **CQ** gönderimini Başlat / Durdur |
 | `E` | TX slotu değiştir: **EVEN / ODD** |
 | `Q` | CQ tipi değiştir: **CQ / CQ DX / CQ POTA / CQ SOTA** |
+| `N` | RX Liste Filtresi: **ALL / CQ / NEW** |
 | `F` | **Boş Frekans Bulucu** — en sakin TX frekansına atla |
 | `A` | **Auto-DT** — çözümlenen medyan DT ile saati otomatik hizala |
-| `L` | SD kart **ADIF QSO Log Görüntüleyici** |
-| `V` | **RX Ses Monitörü** (`Menü → RX Audio`) Hoparlör / 3.5mm Aç/Kapat |
-| `U` | Canlı **USB Host Diagnostics** tanı ekranı |
 | `,` / `/` | TX ses tonunu `-25 Hz` / `+25 Hz` kaydır |
-| `B` | Band seçici (160m – 6m) |
-| `G` / `S` / `[` `]` | QMX+ GPS Saat / Slot Hizala / ±0.1 sn İnce Ayar |
-| `-` / `=` / `X` | Waterfall kazancı `-5`/`+5` / Listeyi temizle |
+| `S` / `[` `]` | Slot sınırına hizala / Saat `-0.10s` / `+0.10s` ince ayar |
 
-### WSPR Beacon Modu
+### WSPR-2 Beacon Moduna Özel Tuşlar
 | Tuş | İşlev |
 |---|---|
 | `T` | Çift dakika (`:00 + 1s`) WSPR beacon gönderimini Başlat / Durdur |
-| `P` | WSPR güç değeri (`23 / 27 / 30 / 33 / 37 dBm`) |
+| `P` | WSPR güç seviyesi (`23 / 27 / 30 / 33 / 37 dBm`) |
+| `O` | **Çoklu Bant Gezme (Band Hopping):** `OFF / 40-30-20m / 20-17-15-10m / 80-10m(6B)` |
 | `F` veya `,` / `/` | 1400–1600 Hz içinde boş frekans bul / ±10 Hz kaydır |
 
-### CW Modu
+### CW Moduna Özel Tuşlar
 | Tuş | İşlev |
 |---|---|
 | Harf / Rakam + `Enter` | QMX+ bağlıysa `KY;` ile gönder, **bağlı değilse hoparlör/3.5mm'den Mors pratik sesi çal** |
-| `Fn + 1..4` | Hazır CW Makroları (`CQ`, `RST 599`, `TU 73`, `DE CALL`) — CAT yokken pratik ses olarak çalar |
-| `Fn + L` / `Fn + V` | **CW QSO Logla** (`→ /qmx_log.adi`) / **Log Görüntüle** |
-| `Fn + A` | **RX Ses Monitörü** (Hoparlör / 3.5mm) Aç/Kapat |
-| `Fn + ;` / `Fn + .` | CW hızını (WPM) `+2` / `-2` değiştir (`KS;`) |
+| `Fn + 1..4` | Hazır CW Makroları (`CQ`, `RST 599`, `TU 73`, `DE CALL`) |
+| `Fn + Q` | **CW QSO Logla** (`→ /qmx_log.adi`) |
+| `Fn + ;` / `Fn + .` | CW gönderim hızını (WPM) `+2` / `-2` değiştir (`KS;`) |
 | `Fn + ,` / `Fn + /` | CW decode pitch frekansını `-25 Hz` / `+25 Hz` kaydır |
-| `Fn + B` / `Fn + G` | Band seçici / QMX+ saat senkronizasyonu |
-| `Fn + X` | CW decode ekranını temizle |
 
 ---
 
@@ -126,17 +150,18 @@ release/Mini-QMX-ADV.bin
 ```bash
 pio run
 ```
+
 Derleme tamamlandığında `src/config.h` içindeki `APP_VERSION` değerine göre sürümler otomatik olarak arşivlenir (eski sürümler silinmez):
 
 ```text
 release/
 ├── latest/
-│   └── Mini-QMX-ADV.bin                    # Her zaman en güncel derleme
-├── v1.2.4.4/
-│   ├── Mini-QMX-ADV_v1.2.4.4.bin           # Sürüme özel arşiv .bin
-│   ├── src_v1.2.4.4.zip                    # O sürümün tam kaynak kodu yedeği
+│   └── Mini-QMX-ADV.bin                    # Her zaman en güncel stabil derleme (M5Launcher OTA URL)
+├── v1.3.0.2/
+│   ├── Mini-QMX-ADV_v1.3.0.2.bin           # Sürüme özel arşiv .bin
+│   ├── src_v1.3.0.2.zip                    # O sürümün tam kaynak kodu yedeği
 │   └── build_info.txt                      # Tarih, boyut ve SHA256
 └── Mini-QMX-ADV.bin
 ```
 
-Tüm sürüm notları [CHANGELOG.md](CHANGELOG.md) dosyasında tutulur. Yeni bir değişiklik öncesi `src/config.h` içindeki `APP_VERSION` numarasını artırıp derlemek yeterlidir.
+Tüm sürüm notları [CHANGELOG.md](CHANGELOG.md) dosyasında tutulur.
