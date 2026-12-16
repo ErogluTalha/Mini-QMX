@@ -571,7 +571,7 @@ static void draw_decoder_ftx() {
         } else {
             s_dec_spr.drawString(is_ft4 ? "Listening FT4 (7.5s slots)..." : "Listening FT8 (15s slots)...", 36, 12);
             s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
-            s_dec_spr.drawString("[Fn+G] GPS  [A] DT  [F] ClearTX", 24, 28);
+            s_dec_spr.drawString("[G] GPS  [A] AutoDT  [F] ClrTX", 26, 28);
         }
     } else {
         for (int r = 0; r < vis_n; ++r) {
@@ -813,7 +813,7 @@ static void draw_bottom_bar() {
                 snprintf(buf, sizeof(buf), "2/3 E:Ev Q:Mod F:ClrTX A:DT ,//:Hz");
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             } else {
-                snprintf(buf, sizeof(buf), "3/3 Fn+ X:Cl B:Bn G:GP V:Au L:Lg W");
+                snprintf(buf, sizeof(buf), "3/3 X:Cl B:Bn G:GP V:Au L:Lg W:WF");
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             }
             s_bar_spr.drawString(buf, 2, 4);
@@ -824,7 +824,7 @@ static void draw_bottom_bar() {
         if (page == 0) {
             s_bar_spr.drawString("1/2 T:Arm P:dBm O:Hop F:Clr ,//:Hz", 3, 4);
         } else {
-            s_bar_spr.drawString("2/2 Fn+ B:Bn G:GP V:Au L:Lg W:WF", 3, 4);
+            s_bar_spr.drawString("2/2 B:Bnd G:GPS V:Aud L:Log W:WF", 3, 4);
         }
     } else {
         if (g_app.cw_practice_active) {
@@ -1214,8 +1214,8 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("TAB:Mode `:Menu/Stop BtnA:GPS", ox + 6, oy + 17);
         d.setTextColor(COL_CYAN, 0x0861);
-        d.drawString("Fn+: X:Clr B:Bnd G:GPS V:Aud", ox + 6, oy + 28);
-        d.drawString("Fn+: L:Log W:WF -/=:Gn M/U/H", ox + 6, oy + 39);
+        d.drawString("All(CW:Fn+): X:Cl B:Bn G:GP V:Au", ox + 6, oy + 28);
+        d.drawString("All(CW:Fn+): L:Lg W:WF -/=:Gn H", ox + 6, oy + 39);
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 50);
         d.drawString("FTx: N:Flt F:ClrTX A:DT ,//:Hz", ox + 6, oy + 61);

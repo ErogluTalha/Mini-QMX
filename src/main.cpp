@@ -689,10 +689,10 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- Unified Global Fn + <KEY> Shortcuts (Identical across FT8, FT4, CW, and WSPR!) ---
-    if (fn) {
-        char c = (char)tolower((unsigned char)first_ch);
-        bool handled = true;
+    // --- Shared Cross-Mode Shortcuts ---
+    // FT8 / FT4 / WSPR: single key (e.g. X, B, G, V, L, W, -, =, M, U, H) OR Fn+<key>
+    // CW mode (typing): exact same letters via Fn+<key> (e.g. Fn+X, Fn+B, Fn+G, Fn+V, Fn+L, Fn+W)
+    auto handle_shared_key = [&](char c) -> bool {
         if (c == 'x') {
             if (is_ftx_mode(g_app.cfg.mode)) {
                 ft8_engine_clear_messages();
@@ -735,25 +735,26 @@ static void handle_keyboard() {
         } else if (c == 'h' || c == '?') {
             g_app.overlay = UiOverlay::HELP;
         } else {
-            handled = false;
+            return false;
         }
-        if (handled) {
-            g_app.ui_dirty = true;
-            return;
-        }
-        // If Fn was pressed in FT8/FT4/WSPR with an unmapped key, ignore safely
-        if (g_app.cfg.mode != OpMode::CW) {
-            return;
-        }
+        g_app.ui_dirty = true;
+        return true;
+    };
+
+    if (fn) {
+        char c = (char)tolower((unsigned char)first_ch);
+        if (handle_shared_key(c)) return;
+        if (g_app.cfg.mode != OpMode::CW) return;
     }
 
-    // --- FT8 & FT4 Mode-Specific Keybindings ---
+    // --- FT8 & FT4 Mode Keybindings ---
     if (is_ftx_mode(g_app.cfg.mode)) {
         if (st.enter) {
             ft8_engine_reply_selected();
             return;
         }
         char c = (char)tolower((unsigned char)first_ch);
+        if (handle_shared_key(c)) return;
         switch (c) {
             case 't':
             case 'c':
@@ -817,9 +818,10 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- WSPR Mode-Specific Keybindings ---
+    // --- WSPR Mode Keybindings ---
     if (g_app.cfg.mode == OpMode::WSPR) {
         char c = (char)tolower((unsigned char)first_ch);
+        if (handle_shared_key(c)) return;
         switch (c) {
             case 't':
                 wspr_engine_toggle_tx();
