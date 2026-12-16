@@ -58,15 +58,20 @@ jobs:
                   return ""
               with open(path, "r", encoding="utf-8") as f:
                   m = re.search(pattern, f.read(), flags=re.MULTILINE | re.DOTALL)
-                  return m.group(1).strip() if m else ""
+                  if not m:
+                      return ""
+                  return re.sub(r"\n+---\s*$", "", m.group(1).strip()).strip()
           en = extract("CHANGELOG.md")
           tr = extract("CHANGELOG.tr.md")
-          parts = []
-          if en:
-              parts.append("### 🇬🇧 English\n\n" + en)
-          if tr:
-              parts.append("### 🇹🇷 Türkçe\n\n" + tr)
-          notes = "\n\n---\n\n".join(parts) if parts else f"Release {tag}"
+          if en and tr:
+              notes = (
+                  "🇬🇧 **English** &nbsp;|&nbsp; [🇹🇷 Türkçe](#-türkçe)\n\n"
+                  + en
+                  + "\n\n---\n\n### 🇹🇷 Türkçe\n\n"
+                  + tr
+              )
+          else:
+              notes = en or tr or f"Release {tag}"
           with open("release_notes.md", "w", encoding="utf-8") as out:
               out.write(notes + "\n")
 
