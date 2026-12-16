@@ -1,5 +1,5 @@
 <p align="center">
-  <strong>🇬🇧 English</strong> &nbsp;|&nbsp; <a href="README.tr.md">🇹🇷 Türkçe</a> &nbsp;·&nbsp; <a href="docs/wiki/Home.md">📖 User Guide Wiki</a>
+  <strong>🇬🇧 English</strong> &nbsp;|&nbsp; <a href="README.tr.md">🇹🇷 Türkçe</a> &nbsp;·&nbsp; <a href="https://github.com/ErogluTalha/Mini-QMX-ADV/wiki">📖 User Guide Wiki</a>
 </p>
 
 # Mini-QMX-ADV — QMX+ FT8 / FT4 / CW / WSPR App for M5Stack Cardputer-Adv
