@@ -60,6 +60,21 @@ jobs:
           feature_set   = set(status_cfg.get("feature", []))
           latest_tested = status_cfg.get("latest_tested_stable", "")
 
+          def parse_ver(tag):
+              nums = [int(p) for p in tag.lstrip("vV").split(".") if p.isdigit()]
+              while len(nums) < 4:
+                  nums.append(0)
+              return tuple(nums[:4])
+
+          latest_tested_ver = parse_ver(latest_tested) if latest_tested else (0, 0, 0, 0)
+
+          def is_tested_release(tag):
+              if tag in tested_set:
+                  return True
+              if latest_tested and parse_ver(tag) <= latest_tested_ver:
+                  return True
+              return False
+
           def get_type_badge(tag):
               if tag in bugfix_set:
                   return "![Type: Bugfix / Minor Change](https://img.shields.io/badge/Type-Bugfix%20%2F%20Minor%20Change-0075ca)"
@@ -91,7 +106,7 @@ jobs:
               tag = rel.get("tag_name", "")
               rel_id = rel["id"]
               asset_count = len(rel.get("assets", []))
-              is_tested = tag in tested_set
+              is_tested = is_tested_release(tag)
               if tag == latest_tested:
                   latest_rel_id = rel_id
 
