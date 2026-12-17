@@ -11,6 +11,8 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 ---
 
 ## [v1.3.0.2] - 2026-12-16
+> **On-Air Hardware Verification (`17.12.2026`):** Field-tested on real **QMX+ & Cardputer-Adv** hardware — verified stable and promoted to recommended `Tested / Stable` release.
+
 ### Improved (Single-Key FTx/WSPR + Matching `Fn+` Keys in CW)
 - **Natural & Consistent Cross-Mode Shortcuts ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
   - Shared actions (`X`: Clear RX, `B`: Band, `G`: GPS, `V`: RX Audio, `L`: Log, `W`: Waterfall Palette, `-`/`=`: Gain, `M`: Menu, `U`: USB Diag, `H`: Help) work as direct single keys (and optionally `Fn+`) in **FT8, FT4, and WSPR**, and use the exact same letters via **`Fn + <KEY>`** in typing-oriented **CW** mode.

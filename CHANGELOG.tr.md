@@ -11,6 +11,8 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 ---
 
 ## [v1.3.0.2] - 2026-12-16
+> **Saha & Donanım Doğrulaması (`17.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde sahada test edilmiş ve önerilen **`Tested / Stable`** sürüm olarak doğrulanmıştır.
+
 ### İyileştirildi (FTx/WSPR Tek Tuş + CW'de Aynı Harfler `Fn+`)
 - **Doğal & Tutarlı Kısayol Kullanımı ([src/main.cpp](src/main.cpp), [src/ui_display.cpp](src/ui_display.cpp)):**
   - Ortak işlemler (`X`: Temizle, `B`: Bant, `G`: GPS, `V`: RX Ses, `L`: Log, `W`: Waterfall Palet, `-`/`=`: Kazanç, `M`: Menü, `U`: USB Diag, `H`: Yardım) **FT8, FT4 ve WSPR**'da tek tuşla (ve istenirse `Fn+` ile), yazı yazılan **CW** modunda ise birebir aynı harflerle **`Fn + <TUŞ>`** olarak çalışır.

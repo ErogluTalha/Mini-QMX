@@ -6,9 +6,9 @@
 
 > **Not:** Bu proje yapay zekâ (AI) desteğiyle geliştirilmiştir. Tüm sürümlerin değişiklik notlarına [CHANGELOG.tr.md](CHANGELOG.tr.md) ve [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından ulaşabilirsiniz.
 >
-> [![Önerilen Stabil](https://img.shields.io/badge/%C3%96nerilen%20Stabil-v1.2.4.6%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.6) &nbsp; [![En Yeni Derleme](https://img.shields.io/badge/En%20Yeni%20Derleme-v1.3.0.2%20%5BNot%20Tested%20On%20Air%5D-orange)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
+> [![Önerilen Stabil](https://img.shields.io/badge/%C3%96nerilen%20Stabil-v1.3.0.2%20%5BTested%2FStable%5D-brightgreen)](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)
 >
-> **Sahada Kullanım İçin Önerilen (`v1.2.4.6` — `16.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** bölümleri canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. Sonraki sürümler (`v1.3.0+`) havada doğrulanana kadar **`Not Tested On Air`** etiketiyle işaretlenir. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
+> **Sahada Kullanım İçin Önerilen (`v1.3.0.2` — `17.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** donanımında **FT8**, **FT4**, **CW** ve **WSPR-2** sahada canlı olarak test edilmiş ve sorunsuz çalıştığı doğrulanmıştır. Bundan sonra çıkacak yeni sürümler havada doğrulanana kadar **`Not Tested On Air`** etiketiyle işaretlenir. **TA1OWO** olarak aktif test ediyorum — havada görüşürüz, 73!
 
 **M5Stack Cardputer-Adv** (ESP32-S3FN8 / Stamp-S3A, TCA8418 klavye, ES8311 ses, 240×135 IPS ekran) için tek USB-C kablosuyla **QRP Labs QMX / QMX+** telsizini kontrol eden; canlı **Classic/Mono/Green/Rainbow waterfall**, **FT8/FT4 decode & tam Auto-QSO**, **WSPR-2 beacon & çoklu bant gezme (Band Hopping)**, **CW decode/keyer/çevrimdışı hoparlör pratiği** ve **ADIF log/istatistik** özellikli, **M5Launcher uyumlu** standalone uygulama.
 
@@ -79,23 +79,23 @@
 ## M5Launcher ile Kurulum & Tek Tıkla OTA Güncelleme
 
 > **Hangi sürümü kurmalıyım?**
-> - **Önerilen (`Tested / Stable`):** **[Mini-QMX-ADV v1.2.4.6](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.6)** (GitHub'ın resmi **`Latest`** sürümü olarak sabitlenmiştir — gerçek QMX+ üzerinde FT8, FT4, CW ve WSPR-2 doğrulanmıştır).
-> - **Yeni Özellikleri Denemek İçin (`Not Tested On Air`):** Daha yeni sürümler (şu an **`v1.3.0.2`**) telsizde test edilip onaylanana kadar **`[Not Tested On Air]`** / `Pre-release` olarak işaretlenir.
+> - **Önerilen (`Tested / Stable`):** **[Mini-QMX-ADV v1.3.0.2](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)** (GitHub'ın resmi **`Latest`** sürümü olarak sabitlenmiştir — gerçek QMX+ üzerinde sahada test edilip doğrulanmıştır).
+> - **Gelecek Yeni Sürümler (`Not Tested On Air`):** Yeni çıkan sürümler gerçek telsizde test edilip onaylanana kadar **`[Not Tested On Air]`** / `Pre-release` olarak işaretlenir.
 
 ### Yöntem 1: M5Launcher OTA (İnternetten Tek Tıkla Güncelleme)
 *(M5Launcher `v2.6.0` ve üzeri gerekir)*
 
 Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` dizisine **bir kez** ekleyin:
 
-- **Önerilen `Tested / Stable` sürüm (`v1.2.4.6`) için:**
+- **Önerilen `Tested / Stable` sürüm (`v1.3.0.2`) için:**
 ```json
 {
   "name": "Mini-QMX-ADV Stable",
   "fid": "",
-  "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/v1.2.4.6/Mini-QMX-ADV_v1.2.4.6.bin"
+  "link": "https://raw.githubusercontent.com/ErogluTalha/Mini-QMX-ADV/main/release/v1.3.0.2/Mini-QMX-ADV_v1.3.0.2.bin"
 }
 ```
-- **En yeni geliştirme sürümü (`Not Tested On Air`, her push'ta otomatik güncellenir) için:**
+- **Her push'ta otomatik güncellenen en son derleme (`release/latest`) için:**
 ```json
 {
   "name": "Mini-QMX-ADV Latest",
@@ -107,7 +107,7 @@ Cardputer'ın MicroSD kartındaki **`config.conf`** dosyasının `"favorite"` di
 Ardından **M5Launcher → OTA → Favorite List** menüsünden **Install** (veya **Download** → SD karta kaydet) seçin.
 
 ### Yöntem 2: Manuel SD Kart / USB
-1. [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından önerilen **`Tested / Stable`** sürümü ([Mini-QMX-ADV v1.2.4.6](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.2.4.6)) indirip MicroSD kartta `/apps/` klasörüne kopyalayın ve M5Launcher'dan çalıştırın.
+1. [Releases](https://github.com/ErogluTalha/Mini-QMX-ADV/releases) sayfasından önerilen **`Tested / Stable`** sürümü ([Mini-QMX-ADV v1.3.0.2](https://github.com/ErogluTalha/Mini-QMX-ADV/releases/tag/v1.3.0.2)) indirip MicroSD kartta `/apps/` klasörüne kopyalayın ve M5Launcher'dan çalıştırın.
 2. Doğrudan USB ile flashlamak için:
    ```bash
    pio run -t upload
