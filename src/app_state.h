@@ -84,6 +84,8 @@ struct StationConfig {
     uint16_t ft8_tx_hz;       // FT8/FT4 TX audio tone offset (default 1500 Hz)
     uint16_t cw_pitch_hz;     // CW filter pitch (default 700 Hz)
     uint8_t  cw_wpm;          // CW keyer WPM (default 18)
+    uint8_t  cw_squelch;      // CW decoder squelch: 0=Normal, 1=Strict, 2=Sensitive
+    uint8_t  cw_view;         // CW screen view: 0=Decode, 1=Zero-Beat, 2..4=Morse Cheat Sheets 1..3
     uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
     uint8_t  wf_palette;      // 0=Classic(WSJT-X), 1=Mono, 2=Green, 3=Rainbow
     uint8_t  wf_contrast;     // 0=Normal, 1=Sharp (default), 2=Ultra
@@ -170,6 +172,10 @@ struct AppState {
     char              cw_practice_msg[40];// Currently playing practice text
     float             cw_est_wpm;         // Estimated RX WPM
     float             cw_snr_db;          // Estimated CW tone SNR
+    volatile float    cw_freq_err_hz;     // Measured CW tone offset from pitch (-80..+80 Hz) for Zero-Beat
+    volatile uint32_t cw_lock_ms;         // millis() of last valid CW tone lock
+    uint8_t           cw_tape[64];        // Rolling 16 ms key-down timing strip (0=off, 1=on, 2=zero-beat on)
+    uint8_t           cw_tape_head;       // Next write index into cw_tape
 
     // CW Manual Log Dialog state
     char              cw_log_call[12];

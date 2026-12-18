@@ -142,6 +142,30 @@ static void cycle_ft8_filter() {
     app_set_toast(kNames[g_app.cfg.ft8_filter], 1800);
 }
 
+static void cycle_cw_view() {
+    g_app.cfg.cw_view = (uint8_t)((g_app.cfg.cw_view + 1U) % 5U);
+    storage_save_config(&g_app.cfg);
+    static const char* kNames[5] = {
+        "CW View: Decode",
+        "CW View: Zero-Beat",
+        "CW View: Morse 1/3 (A-R)",
+        "CW View: Morse 2/3 (S-Z,0-9)",
+        "CW View: Morse 3/3 (Q-Codes)"
+    };
+    app_set_toast(kNames[g_app.cfg.cw_view], 1800);
+}
+
+static void cycle_cw_squelch() {
+    g_app.cfg.cw_squelch = (uint8_t)((g_app.cfg.cw_squelch + 1U) % 3U);
+    storage_save_config(&g_app.cfg);
+    static const char* kNames[3] = {
+        "CW Squelch: Normal",
+        "CW Squelch: Strict (Anti-QRN)",
+        "CW Squelch: Sensitive (DX)"
+    };
+    app_set_toast(kNames[g_app.cfg.cw_squelch], 1800);
+}
+
 static void commit_edit_overlay() {
     UiOverlay ov = g_app.overlay;
     char buf[24];
@@ -329,7 +353,7 @@ static void handle_menu_select() {
                 break;
         }
     } else if (tab == 2) {
-        // CW: CW Macros, Log CW QSO, CW Speed, CW Pitch, Keybindings Help
+        // CW: CW Macros, Log CW QSO, CW View, CW Squelch, CW Speed, CW Pitch
         switch (cur) {
             case 0:
                 g_app.overlay     = UiOverlay::CW_MACROS;
@@ -338,7 +362,13 @@ static void handle_menu_select() {
             case 1:
                 open_cw_log_overlay();
                 break;
-            case 2: {
+            case 2:
+                cycle_cw_view();
+                break;
+            case 3:
+                cycle_cw_squelch();
+                break;
+            case 4: {
                 uint8_t w = g_app.cfg.cw_wpm + 2;
                 if (w > CW_MAX_WPM) w = CW_MIN_WPM;
                 g_app.cfg.cw_wpm = w;
@@ -349,7 +379,7 @@ static void handle_menu_select() {
                 app_set_toast(wt, 1500);
                 break;
             }
-            case 3: {
+            case 5: {
                 uint16_t p = g_app.cfg.cw_pitch_hz + 50;
                 if (p > CW_MAX_PITCH_HZ) p = CW_MIN_PITCH_HZ;
                 g_app.cfg.cw_pitch_hz = p;
@@ -863,6 +893,8 @@ static void handle_keyboard() {
         char c = (char)tolower((unsigned char)first_ch);
         if (c >= '1' && c <= '4') {
             cw_engine_send_macro((uint8_t)(c - '1'));
+        } else if (c == 'c') {
+            cycle_cw_view();
         } else if (c == 'q') {
             open_cw_log_overlay();
         } else if (c == ';') {

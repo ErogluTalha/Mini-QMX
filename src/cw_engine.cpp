@@ -45,7 +45,7 @@ static char decode_morse_symbol(const char* sym) {
             return kMorseTable[i].ch;
         }
     }
-    return '*';
+    return '\0'; // Silently reject garbled/invalid Morse sequences (never print '*')
 }
 
 static const char* encode_morse_char(char c) {
@@ -67,11 +67,21 @@ static bool              s_prac_task_started = false;
 // Sleep in short slices so abort responds within ~10 ms
 static bool prac_wait_ms(uint32_t ms) {
     uint32_t elapsed = 0;
+    static uint8_t s_pt_div = 0;
     while (elapsed < ms) {
         if (s_prac_abort) return false;
         uint32_t step = (ms - elapsed > 10) ? 10 : (ms - elapsed);
         vTaskDelay(pdMS_TO_TICKS(step));
         elapsed += step;
+        if ((++s_pt_div & 1U) == 0U) {
+            bool on = g_app.cw_tone_active;
+            g_app.cw_tape[g_app.cw_tape_head] = on ? 2 : 0;
+            g_app.cw_tape_head = (uint8_t)((g_app.cw_tape_head + 1U) & 63U);
+            if (on) {
+                g_app.cw_freq_err_hz = 0.0f;
+                g_app.cw_lock_ms     = millis();
+            }
+        }
     }
     return !s_prac_abort;
 }
@@ -145,29 +155,46 @@ static void cw_practice_task(void* arg) {
     }
 }
 
-// Goertzel coefficients for target pitch and +/-260 Hz noise reference channels
-static float s_coeff_sig = 0.0f;
-static float s_coeff_lo  = 0.0f;
-static float s_coeff_hi  = 0.0f;
+// 5-Channel Hann-windowed Narrow Goertzel Bank (-80, -40, 0, +40, +80 Hz)
+// Fits completely inside QMX+'s 300 Hz CW filter without out-of-band noise reference clash!
+static constexpr int      kCwNumChans   = 5;
+static constexpr size_t   kCwWinSamples = CW_FRAME_SAMPLES * 2; // 192 samples = 16 ms @ 12 kHz
+static constexpr size_t   kCwHopSamples = CW_FRAME_SAMPLES;     //  96 samples =  8 ms hop (50% overlap)
+static constexpr uint32_t kFrameMs      = (kCwHopSamples * 1000U) / DSP_SAMPLE_RATE; // 8 ms
+static const float kCwChanOffHz[kCwNumChans] = { -80.0f, -40.0f, 0.0f, +40.0f, +80.0f };
 
-static float s_frame_buf[CW_FRAME_SAMPLES];
-static size_t s_frame_pos = 0;
+static float  s_coeff[kCwNumChans] = {};
+static float  s_hann[kCwWinSamples];
+static bool   s_hann_ready = false;
 
-// Envelope / noise / timing state
-static float s_sig_ema      = 1e-4f;
-static float s_noise_ema    = 1e-4f;
-static float s_peak_ema     = 1e-3f;
+static float  s_win_buf[kCwWinSamples];
+static float  s_windowed[kCwWinSamples];
+static size_t s_hop_pos = 0;
 
-static bool  s_tone_on      = false;
-static uint32_t s_on_ms     = 0;
-static uint32_t s_off_ms    = 0;
-static float s_dit_ms       = 66.7f; // 18 WPM default (1200 / 18)
+// Envelope / temporal quiet-gap floor / auto-lock / glitch rejection state
+static float    s_sig_ema      = 1e-4f;
+static float    s_noise_ema    = 1e-4f;
+static float    s_peak_ema     = 1e-3f;
+static float    s_lock_err_hz  = 0.0f;
+static uint8_t  s_tape_div     = 0;
 
-static char  s_cur_sym[10];
-static uint8_t s_cur_len    = 0;
-static bool  s_word_spaced  = true;
+static bool     s_tone_on      = false;
+static uint32_t s_pend_on_ms   = 0;    // QRN <20 ms glitch rejector (requires >= 24 ms sustained tone)
+static uint32_t s_on_ms        = 0;
+static uint32_t s_off_ms       = 0;
+static float    s_dit_ms       = 66.7f; // 18 WPM default (1200 / 18)
 
-static constexpr uint32_t kFrameMs = (CW_FRAME_SAMPLES * 1000U) / DSP_SAMPLE_RATE; // 8 ms
+static char     s_cur_sym[10];
+static uint8_t  s_cur_len      = 0;
+static bool     s_word_spaced  = true;
+
+static void init_hann_window() {
+    if (s_hann_ready) return;
+    for (size_t i = 0; i < kCwWinSamples; ++i) {
+        s_hann[i] = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * (float)i / (float)(kCwWinSamples - 1)));
+    }
+    s_hann_ready = true;
+}
 
 static float goertzel_mag(const float* buf, size_t n, float coeff) {
     float q0 = 0.0f, q1 = 0.0f, q2 = 0.0f;
@@ -178,7 +205,12 @@ static float goertzel_mag(const float* buf, size_t n, float coeff) {
     }
     float pwr = q1 * q1 + q2 * q2 - coeff * q1 * q2;
     if (pwr < 0.0f) pwr = 0.0f;
-    return sqrtf(pwr) / (float)n;
+    return (2.0f * sqrtf(pwr)) / (float)n;
+}
+
+static void push_cw_tape(uint8_t state) {
+    g_app.cw_tape[g_app.cw_tape_head] = state;
+    g_app.cw_tape_head = (uint8_t)((g_app.cw_tape_head + 1U) & 63U);
 }
 
 static void append_rx_char(char c) {
@@ -199,19 +231,70 @@ static void flush_current_char() {
     s_cur_sym[s_cur_len] = '\0';
     char ch = decode_morse_symbol(s_cur_sym);
     s_cur_len = 0;
+    if (ch == '\0') {
+        // Silently swallow garbled/invalid Morse sequences (never print '*')
+        return;
+    }
     s_word_spaced = false;
     append_rx_char(ch);
 }
 
 static void process_cw_frame() {
-    float m_sig = goertzel_mag(s_frame_buf, CW_FRAME_SAMPLES, s_coeff_sig);
-    float m_lo  = goertzel_mag(s_frame_buf, CW_FRAME_SAMPLES, s_coeff_lo);
-    float m_hi  = goertzel_mag(s_frame_buf, CW_FRAME_SAMPLES, s_coeff_hi);
-    float m_n   = 0.5f * (m_lo + m_hi) + 1e-6f;
+    init_hann_window();
+    for (size_t i = 0; i < kCwWinSamples; ++i) {
+        s_windowed[i] = s_win_buf[i] * s_hann[i];
+    }
 
-    // Fast signal envelope, slow noise floor & decaying peak envelope
-    s_sig_ema   = 0.55f * m_sig + 0.45f * s_sig_ema;
-    s_noise_ema = 0.04f * m_n   + 0.96f * s_noise_ema;
+    // Evaluate 5 narrow Hann-windowed Goertzel channels across -80..+80 Hz
+    float mag[kCwNumChans];
+    int   pk = 2;
+    float m_peak = 0.0f;
+    for (int k = 0; k < kCwNumChans; ++k) {
+        mag[k] = goertzel_mag(s_windowed, kCwWinSamples, s_coeff[k]);
+        if (mag[k] > m_peak) {
+            m_peak = mag[k];
+            pk = k;
+        }
+    }
+
+    // In-band tone concentration: peak vs mean of non-adjacent channels (|k - pk| >= 2)
+    // Pure CW tone concentrates sharply inside 1-2 channels; broadband QRN spreads flat across all 5
+    float far_sum = 0.0f;
+    int   far_cnt = 0;
+    for (int k = 0; k < kCwNumChans; ++k) {
+        if (abs(k - pk) >= 2) {
+            far_sum += mag[k];
+            far_cnt++;
+        }
+    }
+    float m_far = (far_cnt > 0) ? (far_sum / (float)far_cnt) : 0.0f;
+    float conc  = m_peak / (m_far + 1e-6f);
+
+    // Parabolic interpolation across peak channel for smooth Zero-Beat Hz offset (-80..+80 Hz)
+    float inst_err_hz = kCwChanOffHz[pk];
+    if (pk > 0 && pk < kCwNumChans - 1) {
+        float denom = mag[pk - 1] - 2.0f * mag[pk] + mag[pk + 1];
+        if (fabsf(denom) > 1e-7f) {
+            float delta = 0.5f * (mag[pk - 1] - mag[pk + 1]) / denom;
+            if (delta < -0.5f) delta = -0.5f;
+            if (delta >  0.5f) delta =  0.5f;
+            inst_err_hz += delta * 40.0f;
+        }
+    }
+    if (inst_err_hz < -80.0f) inst_err_hz = -80.0f;
+    if (inst_err_hz >  80.0f) inst_err_hz =  80.0f;
+
+    // Fast signal envelope (auto-locked to strongest in-band tone channel)
+    s_sig_ema = 0.60f * m_peak + 0.40f * s_sig_ema;
+
+    // Temporal quiet-gap noise floor tracker (updates during key-up / low-energy frames)
+    if (!s_tone_on || m_peak < s_noise_ema * 1.4f) {
+        float alpha = (m_peak < s_noise_ema) ? 0.14f : 0.04f;
+        s_noise_ema = alpha * m_peak + (1.0f - alpha) * s_noise_ema;
+        if (s_noise_ema < 1e-6f) s_noise_ema = 1e-6f;
+    }
+
+    // Decaying peak envelope
     if (s_sig_ema > s_peak_ema) {
         s_peak_ema = 0.35f * s_sig_ema + 0.65f * s_peak_ema;
     } else {
@@ -222,33 +305,56 @@ static void process_cw_frame() {
     float snr_db  = 20.0f * log10f(snr_lin + 1e-4f);
     g_app.cw_snr_db = snr_db;
 
-    // Adaptive Schmitt trigger combining peak-relative & SNR threshold
-    float floor_ref = s_noise_ema * 2.4f;
-    float mid_ref   = s_noise_ema + 0.42f * (s_peak_ema - s_noise_ema);
+    // 3-Level CW Squelch thresholds (0=Normal, 1=Strict, 2=Sensitive)
+    uint8_t sql = g_app.cfg.cw_squelch;
+    float snr_min   = (sql == 1) ? 3.4f : (sql == 2) ? 1.8f : 2.4f;
+    float conc_min  = (sql == 1) ? 1.75f : (sql == 2) ? 1.25f : 1.45f;
+    float floor_mul = (sql == 1) ? 3.5f : (sql == 2) ? 2.0f : 2.6f;
+    float mid_k     = (sql == 1) ? 0.52f : (sql == 2) ? 0.36f : 0.44f;
+
+    float floor_ref = s_noise_ema * floor_mul;
+    float mid_ref   = s_noise_ema + mid_k * (s_peak_ema - s_noise_ema);
     float thresh_hi = (mid_ref > floor_ref) ? mid_ref : floor_ref;
-    float thresh_lo = thresh_hi * 0.65f;
+    float thresh_lo = thresh_hi * 0.62f;
 
-    bool new_on = s_tone_on ? (s_sig_ema > thresh_lo) : (s_sig_ema > thresh_hi && snr_lin > 2.2f);
-    g_app.cw_tone_active = new_on;
+    // Require BOTH temporal SNR AND in-band spectral concentration to fire key-down
+    bool raw_on = s_tone_on
+        ? (s_sig_ema > thresh_lo && conc > (conc_min * 0.78f))
+        : (s_sig_ema > thresh_hi && snr_lin > snr_min && conc > conc_min);
 
-    if (new_on) {
+    // Update auto-tone Zero-Beat lock whenever a concentrated tone is present
+    if (raw_on || (snr_lin > snr_min && conc > conc_min)) {
+        s_lock_err_hz        = 0.70f * s_lock_err_hz + 0.30f * inst_err_hz;
+        g_app.cw_freq_err_hz = s_lock_err_hz;
+        g_app.cw_lock_ms     = millis();
+    }
+
+    // <20 ms QRN glitch rejection: require >= 24 ms (3 x 8 ms hops) before committing OFF->ON
+    bool prev_tone_on = s_tone_on;
+    if (raw_on) {
         if (!s_tone_on) {
-            // Transition OFF -> ON
-            s_tone_on = true;
-            s_on_ms   = kFrameMs;
-            s_off_ms  = 0;
+            s_pend_on_ms += kFrameMs;
+            if (s_pend_on_ms >= 24) {
+                s_tone_on    = true;
+                s_on_ms      = s_pend_on_ms;
+                s_pend_on_ms = 0;
+                s_off_ms     = 0;
+            } else {
+                // Still confirming potential tone; advance off counter only if glitch later aborts
+                s_off_ms += kFrameMs;
+            }
         } else {
             s_on_ms += kFrameMs;
         }
     } else {
+        s_pend_on_ms = 0;
         if (s_tone_on) {
-            // Transition ON -> OFF: classify dit vs dah if longer than deglitch (16 ms)
+            // Transition ON -> OFF: classify dit vs dah (guaranteed >= 24 ms so <20 ms QRN rejected)
             s_tone_on = false;
-            if (s_on_ms >= 16) {
+            if (s_on_ms >= 24) {
                 float split = s_dit_ms * 2.0f;
                 if ((float)s_on_ms < split) {
                     if (s_cur_len < sizeof(s_cur_sym) - 1) s_cur_sym[s_cur_len++] = '.';
-                    // Adapt dit estimate smoothly
                     float d = (float)s_on_ms;
                     if (d >= 28.0f && d <= 160.0f) {
                         s_dit_ms = 0.80f * s_dit_ms + 0.20f * d;
@@ -277,6 +383,18 @@ static void process_cw_frame() {
             }
         }
     }
+
+    (void)prev_tone_on;
+    g_app.cw_tone_active = s_tone_on;
+
+    // Feed scrolling dot/dash timing strip at 16 ms/cell (every 2 hops -> ~1.02s visible window)
+    if ((++s_tape_div & 1U) == 0U) {
+        uint8_t cell = 0;
+        if (s_tone_on) {
+            cell = (fabsf(s_lock_err_hz) <= 15.0f) ? 2 : 1;
+        }
+        push_cw_tape(cell);
+    }
 }
 
 } // namespace
@@ -284,15 +402,15 @@ static void process_cw_frame() {
 void cw_engine_set_pitch(uint16_t pitch_hz) {
     if (pitch_hz < CW_MIN_PITCH_HZ) pitch_hz = CW_MIN_PITCH_HZ;
     if (pitch_hz > CW_MAX_PITCH_HZ) pitch_hz = CW_MAX_PITCH_HZ;
-    auto calc_coeff = [](float f) -> float {
-        return 2.0f * cosf(2.0f * (float)M_PI * f / (float)DSP_SAMPLE_RATE);
-    };
-    s_coeff_sig = calc_coeff((float)pitch_hz);
-    s_coeff_lo  = calc_coeff((float)(pitch_hz > 280 ? pitch_hz - 260 : 140));
-    s_coeff_hi  = calc_coeff((float)(pitch_hz + 260));
+    for (int k = 0; k < kCwNumChans; ++k) {
+        float f = (float)pitch_hz + kCwChanOffHz[k];
+        if (f < 100.0f) f = 100.0f;
+        s_coeff[k] = 2.0f * cosf(2.0f * (float)M_PI * f / (float)DSP_SAMPLE_RATE);
+    }
 }
 
 void cw_engine_init() {
+    init_hann_window();
     cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
     cw_engine_reset();
     if (!s_prac_task_started) {
@@ -302,34 +420,45 @@ void cw_engine_init() {
 }
 
 void cw_engine_reset() {
-    s_frame_pos   = 0;
+    memset(s_win_buf, 0, sizeof(s_win_buf));
+    s_hop_pos     = 0;
     s_sig_ema     = 1e-4f;
     s_noise_ema   = 1e-4f;
     s_peak_ema    = 1e-3f;
+    s_lock_err_hz = 0.0f;
+    s_tape_div    = 0;
     s_tone_on     = false;
+    s_pend_on_ms  = 0;
     s_on_ms       = 0;
     s_off_ms      = 0;
     s_dit_ms      = 1200.0f / (float)g_app.cfg.cw_wpm;
     s_cur_len     = 0;
     s_word_spaced = true;
-    g_app.cw_est_wpm = (float)g_app.cfg.cw_wpm;
+    g_app.cw_est_wpm     = (float)g_app.cfg.cw_wpm;
     g_app.cw_tone_active = false;
+    g_app.cw_freq_err_hz = 0.0f;
+    g_app.cw_lock_ms     = 0;
+    memset(g_app.cw_tape, 0, sizeof(g_app.cw_tape));
+    g_app.cw_tape_head   = 0;
 }
 
 void cw_engine_process_12k(const float* samples, size_t count) {
     if (g_app.radio_tx || g_app.cw_practice_active) {
         // Don't decode while QMX+ is keying or local practice speaker is active
         if (!g_app.cw_practice_active) {
-            s_tone_on = false;
+            s_tone_on    = false;
+            s_pend_on_ms = 0;
             g_app.cw_tone_active = false;
         }
         return;
     }
     for (size_t i = 0; i < count; ++i) {
-        s_frame_buf[s_frame_pos++] = samples[i];
-        if (s_frame_pos >= CW_FRAME_SAMPLES) {
+        s_win_buf[kCwHopSamples + s_hop_pos++] = samples[i];
+        if (s_hop_pos >= kCwHopSamples) {
             process_cw_frame();
-            s_frame_pos = 0;
+            // 50% overlap slide: shift newest 96 samples into the first half of the 192-sample window
+            memmove(s_win_buf, s_win_buf + kCwHopSamples, kCwHopSamples * sizeof(float));
+            s_hop_pos = 0;
         }
     }
 }

@@ -42,6 +42,24 @@ static const char* ft8_filter_name(uint8_t f) {
     }
 }
 
+static const char* cw_squelch_name(uint8_t s) {
+    switch (s) {
+        case 1:  return "Strict";
+        case 2:  return "Sensitive";
+        default: return "Normal";
+    }
+}
+
+static const char* cw_view_name(uint8_t v) {
+    switch (v) {
+        case 1:  return "Zero-Beat";
+        case 2:  return "Morse 1/3 (A-R)";
+        case 3:  return "Morse 2/3 (S-Z,0-9)";
+        case 4:  return "Morse 3/3 (Q-Codes)";
+        default: return "Decode";
+    }
+}
+
 static bool is_valid_grid4_ui(const char* s) {
     if (!s || strlen(s) != 4) return false;
     if (strcmp(s, "RR73") == 0) return false;
@@ -626,61 +644,218 @@ static void draw_decoder_cw() {
 
     char rx_copy[CW_RX_BUF_LEN];
     char tx_copy[CW_TX_BUF_LEN];
+    uint8_t tape_copy[64];
     uint16_t rx_len, tx_len, pitch;
-    float est_wpm, snr;
+    float est_wpm, snr, err_hz;
+    uint32_t lock_ms;
+    uint8_t view, tape_head;
     bool tone, sm_ok;
     int16_t smdb;
 
     app_state_lock();
-    rx_len  = g_app.cw_rx_len;
+    rx_len    = g_app.cw_rx_len;
     memcpy(rx_copy, g_app.cw_rx_text, rx_len + 1);
-    tx_len  = g_app.cw_tx_len;
+    tx_len    = g_app.cw_tx_len;
     memcpy(tx_copy, g_app.cw_tx_input, tx_len + 1);
-    pitch   = g_app.cfg.cw_pitch_hz;
-    est_wpm = g_app.cw_est_wpm;
-    snr     = g_app.cw_snr_db;
-    tone    = g_app.cw_tone_active;
-    sm_ok   = g_app.smeter_valid;
-    smdb    = g_app.smeter_db;
+    memcpy(tape_copy, g_app.cw_tape, sizeof(tape_copy));
+    tape_head = g_app.cw_tape_head;
+    pitch     = g_app.cfg.cw_pitch_hz;
+    view      = g_app.cfg.cw_view;
+    est_wpm   = g_app.cw_est_wpm;
+    snr       = g_app.cw_snr_db;
+    err_hz    = g_app.cw_freq_err_hz;
+    lock_ms   = g_app.cw_lock_ms;
+    tone      = g_app.cw_tone_active;
+    sm_ok     = g_app.smeter_valid;
+    smdb      = g_app.smeter_db;
     app_state_unlock();
 
-    char hdr[48];
-    if (sm_ok) {
-        char sunit[6];
-        format_smeter(smdb, sunit, sizeof(sunit));
-        snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW P:%uHz %s SNR:%+2.0fdB", est_wpm, (unsigned)pitch, sunit, snr);
-    } else {
-        snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW Pitch:%uHz SNR:%+2.0fdB", est_wpm, (unsigned)pitch, snr);
-    }
-    s_dec_spr.setTextColor(COL_CYAN, COL_BG);
-    s_dec_spr.drawString(hdr, 2, 1);
+    if (view == 0) {
+        // View 0: Classic CW RX Decoder
+        char hdr[48];
+        if (sm_ok) {
+            char sunit[6];
+            format_smeter(smdb, sunit, sizeof(sunit));
+            snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW P:%uHz %s SNR:%+2.0fdB", est_wpm, (unsigned)pitch, sunit, snr);
+        } else {
+            snprintf(hdr, sizeof(hdr), "CW RX:%2.0fW Pitch:%uHz SNR:%+2.0fdB", est_wpm, (unsigned)pitch, snr);
+        }
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString(hdr, 2, 1);
 
-    s_dec_spr.fillCircle(232, 5, 3, tone ? COL_GREEN : 0x2104);
-    s_dec_spr.drawFastHLine(0, 11, SCREEN_W, 0x2104);
+        s_dec_spr.fillCircle(232, 5, 3, tone ? COL_GREEN : 0x2104);
+        s_dec_spr.drawFastHLine(0, 11, SCREEN_W, 0x2104);
 
-    constexpr int kCols = 39;
-    constexpr int kLines = 3;
-    int max_chars = kCols * kLines;
-    const char* start_ptr = (rx_len > max_chars) ? (rx_copy + rx_len - max_chars) : rx_copy;
-    int rem = (int)strlen(start_ptr);
+        constexpr int kCols = 39;
+        constexpr int kLines = 3;
+        int max_chars = kCols * kLines;
+        const char* start_ptr = (rx_len > max_chars) ? (rx_copy + rx_len - max_chars) : rx_copy;
+        int rem = (int)strlen(start_ptr);
 
-    s_dec_spr.setTextColor(COL_GREEN, COL_BG);
-    if (rem == 0) {
+        s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+        if (rem == 0) {
+            s_dec_spr.setTextColor(COL_DIM, COL_BG);
+            s_dec_spr.drawString("Listening CW... Type + Enter", 28, 17);
+            s_dec_spr.drawString("[Fn+C] View [Fn+Q] Log [Fn+X] Clr", 18, 29);
+        } else {
+            for (int line = 0; line < kLines && rem > 0; ++line) {
+                char row[kCols + 1];
+                int take = (rem > kCols) ? kCols : rem;
+                memcpy(row, start_ptr, take);
+                row[take] = '\0';
+                s_dec_spr.drawString(row, 2, 14 + line * 10);
+                start_ptr += take;
+                rem -= take;
+            }
+        }
+    } else if (view == 1) {
+        // View 1: Live Zero-Beat Alignment Needle (-80..+80 Hz) + Scrolling Dot/Dash Strip + 4-Macro Summary
+        bool locked = (lock_ms != 0 && (millis() - lock_ms) < 2000UL);
+        bool in_zb  = (locked && fabsf(err_hz) <= 15.0f);
+
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString("ZERO-BEAT", 2, 1);
+
+        if (locked) {
+            int ei = (int)roundf(err_hz);
+            char eb[16];
+            uint16_t ecol = in_zb ? COL_GREEN : (fabsf(err_hz) <= 40.0f ? COL_YELLOW : COL_ORANGE);
+            snprintf(eb, sizeof(eb), "%+3dHz %s", ei, in_zb ? "OK" : (ei > 0 ? "HI" : "LO"));
+            s_dec_spr.setTextColor(ecol, COL_BG);
+            s_dec_spr.drawString(eb, 66, 1);
+        } else {
+            s_dec_spr.setTextColor(COL_DIM, COL_BG);
+            s_dec_spr.drawString("WAIT TONE", 66, 1);
+        }
+
+        char pb[14];
+        snprintf(pb, sizeof(pb), "P:%uHz", (unsigned)pitch);
+        s_dec_spr.setTextColor(COL_TEXT, COL_BG);
+        s_dec_spr.drawString(pb, 172, 1);
+        s_dec_spr.fillCircle(232, 5, 3, tone ? (in_zb ? COL_GREEN : COL_YELLOW) : 0x2104);
+
+        // Zero-Beat Scale Bar (-80..+80 Hz across x=22..218, center cx=120)
+        constexpr int kBarX = 22, kBarW = 196, kBarY = 14, kBarH = 8, kCx = 120;
         s_dec_spr.setTextColor(COL_DIM, COL_BG);
-        s_dec_spr.drawString("Listening CW... Type + Enter", 28, 17);
-        s_dec_spr.drawString("[Fn+Q] Log  [Fn+X] Clr  [Fn+1..4]", 18, 29);
+        s_dec_spr.drawString("-80", 1, 14);
+        s_dec_spr.drawString("+80", 221, 14);
+
+        s_dec_spr.fillRect(kBarX, kBarY, kBarW, kBarH, 0x0841);
+        // Green +/-15 Hz target window (15 * 98 / 80 = 18 px each side)
+        s_dec_spr.fillRect(kCx - 18, kBarY + 1, 37, kBarH - 2, 0x0320);
+        s_dec_spr.drawRect(kBarX, kBarY, kBarW, kBarH, COL_BORDER);
+        // Tick marks at -40, 0, +40 Hz
+        s_dec_spr.drawFastVLine(kCx - 49, kBarY + 1, kBarH - 2, COL_DIM);
+        s_dec_spr.drawFastVLine(kCx + 49, kBarY + 1, kBarH - 2, COL_DIM);
+        s_dec_spr.drawFastVLine(kCx,      kBarY - 1, kBarH + 2, COL_GREEN);
+
+        if (locked) {
+            int nx = kCx + (int)roundf(err_hz * 98.0f / 80.0f);
+            if (nx < kBarX + 2) nx = kBarX + 2;
+            if (nx > kBarX + kBarW - 3) nx = kBarX + kBarW - 3;
+            uint16_t ncol = in_zb ? COL_GREEN : (fabsf(err_hz) <= 40.0f ? COL_YELLOW : COL_ORANGE);
+            s_dec_spr.fillRect(nx - 1, kBarY - 1, 3, kBarH + 2, ncol);
+            s_dec_spr.fillTriangle(nx - 3, kBarY - 3, nx + 3, kBarY - 3, nx, kBarY, ncol);
+        }
+
+        // Live Scrolling Dot/Dash Timing Strip (58 newest 16ms cells = ~0.93s history)
+        s_dec_spr.fillRect(4, 25, 232, 8, 0x0841);
+        s_dec_spr.drawRect(4, 25, 232, 8, 0x2104);
+        for (int i = 0; i < 58; ++i) {
+            uint8_t idx = (uint8_t)((tape_head - 58 + i + 64) & 63U);
+            uint8_t v = tape_copy[idx];
+            if (v > 0) {
+                uint16_t col = (v >= 2) ? COL_GREEN : COL_YELLOW;
+                s_dec_spr.fillRect(4 + i * 4, 26, 3, 6, col);
+            }
+        }
+
+        // Compact 4-Macro Summary
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString("F1:CQ  F2:599  F3:TU73  F4:DE CALL", 16, 35);
+    } else if (view == 2) {
+        // View 2: Morse Cheat Sheet 1/3 (A-R)
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString("MORSE 1/3 (A-R)", 2, 1);
+        s_dec_spr.setTextColor(COL_DIM, COL_BG);
+        s_dec_spr.drawString("[Fn+C] Next", 172, 1);
+        s_dec_spr.drawFastHLine(0, 10, SCREEN_W, 0x2104);
+
+        static const char* kLet1[18] = {
+            "A","B","C","D","E","F",
+            "G","H","I","J","K","L",
+            "M","N","O","P","Q","R"
+        };
+        static const char* kCod1[18] = {
+            ".-",   "-...", "-.-.", "-..",  ".",    "..-.",
+            "--.",  "....", "..",   ".---", "-.-",  ".-..",
+            "--",   "-.",   "---",  ".--.", "--.-", ".-."
+        };
+        for (int i = 0; i < 18; ++i) {
+            int col = i % 6;
+            int row = i / 6;
+            int x = 2 + col * 40;
+            int y = 13 + row * 10;
+            s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
+            s_dec_spr.drawString(kLet1[i], x, y);
+            s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+            s_dec_spr.drawString(kCod1[i], x + 7, y);
+        }
+    } else if (view == 3) {
+        // View 3: Morse Cheat Sheet 2/3 (S-Z, 0-9)
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString("MORSE 2/3 (S-Z, 0-9)", 2, 1);
+        s_dec_spr.setTextColor(COL_DIM, COL_BG);
+        s_dec_spr.drawString("[Fn+C] Next", 172, 1);
+        s_dec_spr.drawFastHLine(0, 10, SCREEN_W, 0x2104);
+
+        static const char* kLet2[18] = {
+            "S","T","U","V","W","X",
+            "Y","Z","0","1","2","3",
+            "4","5","6","7","8","9"
+        };
+        static const char* kCod2[18] = {
+            "...",   "-",     "..-",   "...-",  ".--",   "-..-",
+            "-.--",  "--..",  "-----", ".----", "..---", "...--",
+            "....-", ".....", "-....", "--...", "---..", "----."
+        };
+        for (int i = 0; i < 18; ++i) {
+            int col = i % 6;
+            int row = i / 6;
+            int x = 1 + col * 40;
+            int y = 13 + row * 10;
+            s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
+            s_dec_spr.drawString(kLet2[i], x, y);
+            s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+            s_dec_spr.drawString(kCod2[i], x + 7, y);
+        }
     } else {
-        for (int line = 0; line < kLines && rem > 0; ++line) {
-            char row[kCols + 1];
-            int take = (rem > kCols) ? kCols : rem;
-            memcpy(row, start_ptr, take);
-            row[take] = '\0';
-            s_dec_spr.drawString(row, 2, 14 + line * 10);
-            start_ptr += take;
-            rem -= take;
+        // View 4: Morse Cheat Sheet 3/3 (Q-Codes & Common CW Abbreviations)
+        s_dec_spr.setTextColor(COL_CYAN, COL_BG);
+        s_dec_spr.drawString("MORSE 3/3 (Q-CODES)", 2, 1);
+        s_dec_spr.setTextColor(COL_DIM, COL_BG);
+        s_dec_spr.drawString("[Fn+C] Dec", 176, 1);
+        s_dec_spr.drawFastHLine(0, 10, SCREEN_W, 0x2104);
+
+        struct QRow { const char* code; const char* desc; };
+        static const QRow kQCodes[9] = {
+            { "QTH", "Loc"  }, { "QRM", "Intf" }, { "QRN", "Stat" },
+            { "QSB", "Fade" }, { "QSL", "Cfm"  }, { "QRZ", "Who?" },
+            { "RST", "Rpt"  }, { "PSE", "Plz"  }, { "TU73","Thx"  }
+        };
+        for (int i = 0; i < 9; ++i) {
+            int col = i % 3;
+            int row = i / 3;
+            int x = 3 + col * 80;
+            int y = 13 + row * 10;
+            s_dec_spr.setTextColor(COL_YELLOW, COL_BG);
+            s_dec_spr.drawString(kQCodes[i].code, x, y);
+            s_dec_spr.setTextColor(COL_GREEN, COL_BG);
+            s_dec_spr.drawString(kQCodes[i].desc, x + 28, y);
         }
     }
 
+    // Fixed yellow TX input bar at bottom of CW pane across ALL CW views
     s_dec_spr.fillRect(0, 44, SCREEN_W, 11, 0x10A4);
     char tx_disp[44];
     const char* tx_tail = (tx_len > 28) ? (tx_copy + tx_len - 28) : tx_copy;
@@ -839,10 +1014,10 @@ static void draw_bottom_bar() {
             if (page == 0) {
                 if (!g_app.cat_ready) {
                     s_bar_spr.setTextColor(COL_CYAN, COL_BOTBAR);
-                    s_bar_spr.drawString("1/3 ENT:SpkPrac Fn+1..4:Mac Q:Log", 3, 4);
+                    s_bar_spr.drawString("1/3 ENT:Prac Fn+C:Vw 1..4:M Q:Log", 3, 4);
                 } else {
                     s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-                    s_bar_spr.drawString("1/3 ENT:TX Fn+1..4:Mac Fn+Q:Log", 3, 4);
+                    s_bar_spr.drawString("1/3 ENT:TX Fn+C:View 1..4:M Q:Log", 3, 4);
                 }
             } else if (page == 1) {
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
@@ -909,11 +1084,13 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             snprintf(items[4], 34, "Auto-DT Clock Sync");
             snprintf(items[5], 34, "WSPR Hop : %s", wspr_engine_hop_label(g_app.cfg.wspr_hop_mode));
         } else if (tab == 2) {
-            // CW: Morse Keyer / Macros
+            // CW: Morse Keyer / Views / Squelch / Macros
             snprintf(items[0], 34, "CW Macros (1-4)");
             snprintf(items[1], 34, "Log CW QSO (-> SD ADIF)");
-            snprintf(items[2], 34, "CW Speed : %u WPM", (unsigned)g_app.cfg.cw_wpm);
-            snprintf(items[3], 34, "CW Pitch : %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
+            snprintf(items[2], 34, "CW View  : %s", cw_view_name(g_app.cfg.cw_view));
+            snprintf(items[3], 34, "CW Squelch: %s", cw_squelch_name(g_app.cfg.cw_squelch));
+            snprintf(items[4], 34, "CW Speed : %u WPM", (unsigned)g_app.cfg.cw_wpm);
+            snprintf(items[5], 34, "CW Pitch : %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
         } else {
             // STA: Station / Clock / Protection / Log / Stats
             char dstr[10] = {};
@@ -1219,7 +1396,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 50);
         d.drawString("FTx: N:Flt F:ClrTX A:DT ,//:Hz", ox + 6, oy + 61);
-        d.drawString("CW : Fn+1..4:Mac Q:Log ;/.:WPM", ox + 6, oy + 72);
+        d.drawString("CW : Fn+C:View 1..4:Mac Q:Log", ox + 6, oy + 72);
         d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 83);
     }
 }
@@ -1298,7 +1475,7 @@ int ui_menu_tab_item_count(uint8_t tab) {
     switch (tab & 3U) {
         case 0:  return 10; // GEN
         case 1:  return 6;  // FTx
-        case 2:  return 4;  // CW
+        case 2:  return 6;  // CW
         default: return 9;  // STA
     }
 }

@@ -10,6 +10,20 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 
 ---
 
+## [v1.3.1] - 2026-12-18
+### Added & Improved (5-Channel Hann Goertzel CW DSP, Zero-Beat Needle & Morse Cheat Sheets)
+- **Upgraded CW Decoder DSP ([src/cw_engine.cpp](src/cw_engine.cpp)):**
+  - Removed the `±260 Hz` out-of-band noise reference that clashed with QMX+'s 300 Hz CW filter.
+  - Replaced it with a **5-channel Hann-windowed narrow Goertzel filter bank** (`-80 / -40 / 0 / +40 / +80 Hz`, 16 ms window / 8 ms hop) with parabolic auto-tone lock and live Hz error tracking for the Zero-Beat meter.
+  - Added in-band spectral tone concentration, temporal quiet-gap noise floor tracking, and **`<20 ms` QRN glitch rejection**; invalid/garbled Morse sequences are silently discarded (never printing `'*'`).
+  - Added 3-level NVS-persisted **`CW Squelch`** (`Normal` / `Strict` / `Sensitive`) under `Menu → CW`.
+- **Multi-View CW Screen (`Fn+C` & `Menu → CW → CW View`) ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - Keeps the yellow `TX(18W)>` input bar permanently fixed at the bottom while cycling the upper `240×44` pane across 5 views: **`Decode` → `Zero-Beat` → `Morse 1/3 (A-R)` → `Morse 2/3 (S-Z, 0-9)` → `Morse 3/3 (Q-Codes)`**.
+  - **Zero-Beat View:** Live `-80..+80 Hz` frequency alignment needle (green inside `±15 Hz`), live scrolling dot/dash timing strip, and compact 4-macro reference.
+  - Updated CW bottom keybar and `Keybindings Help` with **`Fn+C`**, and updated `CMakeLists.txt` project metadata to `Mini-QMX-ADV`.
+
+---
+
 ## [v1.3.0.2] - 2026-12-16
 > **On-Air Hardware Verification (`17.12.2026`):** Field-tested on real **QMX+ & Cardputer-Adv** hardware — verified stable and promoted to recommended `Tested / Stable` release.
 

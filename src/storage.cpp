@@ -111,8 +111,10 @@ void storage_load_config(StationConfig* cfg) {
     cfg->band_idx       = kDefaultBandIdx;
     cfg->mode           = OpMode::FT8;
     cfg->ft8_tx_hz      = 1500;
-    cfg->cw_pitch_hz    = CW_DEFAULT_PITCH_HZ;
-    cfg->cw_wpm         = CW_DEFAULT_WPM;
+    cfg->cw_pitch_hz     = CW_DEFAULT_PITCH_HZ;
+    cfg->cw_wpm          = CW_DEFAULT_WPM;
+    cfg->cw_squelch      = 0;  // 0=Normal, 1=Strict, 2=Sensitive
+    cfg->cw_view         = 0;  // 0=Decode, 1=Zero-Beat, 2..4=Morse Cheat Sheets 1..3
     cfg->wf_gain        = 25;
     cfg->wf_palette     = 0;  // 0=Classic (WSJT-X dark/gold), 1=Mono, 2=Green, 3=Rainbow
     cfg->wf_contrast    = 1;  // 0=Normal, 1=Sharp, 2=Ultra
@@ -158,6 +160,12 @@ void storage_load_config(StationConfig* cfg) {
 
     cfg->cw_wpm = s_prefs.getUChar("cwwpm", CW_DEFAULT_WPM);
     if (cfg->cw_wpm < CW_MIN_WPM || cfg->cw_wpm > CW_MAX_WPM) cfg->cw_wpm = CW_DEFAULT_WPM;
+
+    cfg->cw_squelch = s_prefs.getUChar("cwsql", 0);
+    if (cfg->cw_squelch > 2) cfg->cw_squelch = 0;
+
+    cfg->cw_view = s_prefs.getUChar("cwview", 0);
+    if (cfg->cw_view > 4) cfg->cw_view = 0;
 
     cfg->wf_gain = s_prefs.getUChar("wfgain", 25);
     if (cfg->wf_gain > 60) cfg->wf_gain = 25;
@@ -210,6 +218,8 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUShort("ft8hz", cfg->ft8_tx_hz);
     s_prefs.putUShort("cwpitch", cfg->cw_pitch_hz);
     s_prefs.putUChar("cwwpm", cfg->cw_wpm);
+    s_prefs.putUChar("cwsql", cfg->cw_squelch);
+    s_prefs.putUChar("cwview", cfg->cw_view);
     s_prefs.putUChar("wfgain", cfg->wf_gain);
     s_prefs.putUChar("wfpal", cfg->wf_palette);
     s_prefs.putUChar("wfcon", cfg->wf_contrast);

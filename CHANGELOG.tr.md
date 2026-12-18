@@ -10,6 +10,20 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.1] - 2026-12-18
+### Eklendi & İyileştirildi (5 Kanallı Hann Goertzel CW DSP, Zero-Beat İbresi & Mors Kopya Sayfaları)
+- **Geliştirilmiş CW Çözücü DSP ([src/cw_engine.cpp](src/cw_engine.cpp)):**
+  - QMX+ 300 Hz CW filtresiyle çakışan `±260 Hz` dış-bant gürültü referansı kaldırıldı.
+  - Yerine **`-80 / -40 / 0 / +40 / +80 Hz`** aralığında **5 kanallı Hann-pencereli dar Goertzel bankı** (16 ms pencere / 8 ms adım) ile parabolik oto-ton kilidi eklendi; ölçülen Hz sapması canlı olarak Zero-Beat ibresine aktarılır.
+  - Bant-içi ton yoğunluğu, zamansal sessiz-aralık gürültü tabanı takibi ve **`<20 ms` QRN parazit elemesi** eklendi; geçersiz/bozuk Mors dizileri sessizce yutulur (ekrana asla `'*'` basılmaz).
+  - `Menü → CW` altına 3 kademeli, NVS kayıtlı **`CW Squelch`** (`Normal` / `Strict` / `Sensitive`) eklendi.
+- **Çoklu Görünümlü CW Ekranı (`Fn+C` & `Menü → CW → CW View`) ([src/ui_display.cpp](src/ui_display.cpp), [src/main.cpp](src/main.cpp)):**
+  - Alttaki sarı `TX(18W)>` yazım satırı sabit kalırken üstteki `240×44` alan 5 görünüm arasında döner: **`Decode` → `Zero-Beat` → `Mors 1/3 (A-R)` → `Mors 2/3 (S-Z, 0-9)` → `Mors 3/3 (Q-Kodları)`**.
+  - **Zero-Beat Ekranı:** Canlı `-80..+80 Hz` frekans hizalama ibresi (`±15 Hz` içinde yeşil), canlı akan nokta/çizgi zamanlama şeridi ve 4 makro özeti.
+  - CW alt bar tuş rehberi ile `Keybindings Help` ekranı **`Fn+C`** ile güncellendi ve `CMakeLists.txt` proje adı `Mini-QMX-ADV` yapıldı.
+
+---
+
 ## [v1.3.0.2] - 2026-12-16
 > **Saha & Donanım Doğrulaması (`17.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde sahada test edilmiş ve önerilen **`Tested / Stable`** sürüm olarak doğrulanmıştır.
 
