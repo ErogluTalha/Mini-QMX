@@ -37,6 +37,7 @@ static uint32_t get_band_freq(uint8_t b, OpMode mode) {
         case OpMode::FT4:  return kBandPresets[b].ft4_hz;
         case OpMode::CW:   return kBandPresets[b].cw_hz;
         case OpMode::WSPR: return kBandPresets[b].wspr_hz;
+        case OpMode::SSB:  return kBandPresets[b].ssb_hz;
     }
     return kBandPresets[b].ft8_hz;
 }
@@ -67,6 +68,10 @@ static void apply_band_and_mode(bool send_cat) {
     } else {
         cw_engine_stop_practice();
     }
+    if (mode == OpMode::SSB) {
+        g_app.ssb_usb = qmx_cat_default_ssb_is_usb(f);
+        audio_dsp_set_ssb_lpf(g_app.cfg.ssb_lpf_mode);
+    }
 
     if (send_cat && qmx_usb_is_cat_ready()) {
         qmx_cat_set_mode(mode);
@@ -82,7 +87,7 @@ static void apply_band_and_mode(bool send_cat) {
 
 static void cycle_mode() {
     app_state_lock();
-    uint8_t next = ((uint8_t)g_app.cfg.mode + 1U) % 4U;
+    uint8_t next = ((uint8_t)g_app.cfg.mode + 1U) % 5U;
     g_app.cfg.mode = (OpMode)next;
     OpMode m = g_app.cfg.mode;
     app_state_unlock();
@@ -91,7 +96,8 @@ static void cycle_mode() {
     const char* msg = (m == OpMode::FT8)  ? "Mode: FT8 (15s DIGI)" :
                       (m == OpMode::FT4)  ? "Mode: FT4 (7.5s DIGI)" :
                       (m == OpMode::CW)   ? "Mode: CW (Morse)" :
-                                            "Mode: WSPR-2 Beacon";
+                      (m == OpMode::WSPR) ? "Mode: WSPR-2 Beacon" :
+                                            "Mode: SSB (RX Only)";
     app_set_toast(msg, 1800);
 }
 
@@ -920,6 +926,66 @@ static void handle_keyboard() {
         return;
     }
 
+    // --- SSB RX-Only Mode Keybindings ---
+    if (g_app.cfg.mode == OpMode::SSB) {
+        char c = (char)tolower((unsigned char)first_ch);
+        if (handle_shared_key(c)) return;
+        static const char* kStepLbls[5] = { "100Hz", "500Hz", "1kHz", "5kHz", "10kHz" };
+        static const char* kLpfLbls[3]  = { "1.8 kHz", "2.4 kHz", "2.8 kHz" };
+        uint8_t sidx = (g_app.cfg.ssb_step_idx <= 4) ? g_app.cfg.ssb_step_idx : 2;
+        uint32_t step = kSsbStepsHz[sidx];
+        switch (c) {
+            case ',': {
+                uint32_t f = (g_app.radio_freq_hz > 1800000UL + step) ? (g_app.radio_freq_hz - step) : 1800000UL;
+                g_app.radio_freq_hz = f;
+                qmx_cat_set_freq(f);
+                break;
+            }
+            case '/': {
+                uint32_t f = (g_app.radio_freq_hz + step <= 54000000UL) ? (g_app.radio_freq_hz + step) : 54000000UL;
+                g_app.radio_freq_hz = f;
+                qmx_cat_set_freq(f);
+                break;
+            }
+            case ';': {
+                g_app.cfg.ssb_step_idx = (uint8_t)((sidx + 1U) % 5U);
+                storage_request_save_config();
+                char st[24];
+                snprintf(st, sizeof(st), "Step: %s", kStepLbls[g_app.cfg.ssb_step_idx]);
+                app_set_toast(st, 1400);
+                break;
+            }
+            case '.': {
+                g_app.cfg.ssb_step_idx = (uint8_t)((sidx + 4U) % 5U);
+                storage_request_save_config();
+                char st[24];
+                snprintf(st, sizeof(st), "Step: %s", kStepLbls[g_app.cfg.ssb_step_idx]);
+                app_set_toast(st, 1400);
+                break;
+            }
+            case 's': {
+                bool next_usb = !g_app.ssb_usb;
+                qmx_cat_set_ssb_sideband(next_usb);
+                app_set_toast(next_usb ? "Sideband: USB (MD2)" : "Sideband: LSB (MD1)", 1600);
+                break;
+            }
+            case 'f': {
+                uint8_t nf = (uint8_t)((g_app.cfg.ssb_lpf_mode + 1U) % 3U);
+                g_app.cfg.ssb_lpf_mode = nf;
+                audio_dsp_set_ssb_lpf(nf);
+                storage_request_save_config();
+                char ft[28];
+                snprintf(ft, sizeof(ft), "SSB LPF: %s", kLpfLbls[nf]);
+                app_set_toast(ft, 1600);
+                break;
+            }
+            default:
+                break;
+        }
+        g_app.ui_dirty = true;
+        return;
+    }
+
     // --- CW Mode-Specific Fn Keybindings ---
     if (fn) {
         char c = (char)tolower((unsigned char)first_ch);
@@ -1059,6 +1125,7 @@ void setup() {
     M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
 
     g_app.radio_freq_hz = get_band_freq(g_app.cfg.band_idx, g_app.cfg.mode);
+    g_app.ssb_usb       = qmx_cat_default_ssb_is_usb(g_app.radio_freq_hz);
 
     ui_init();
 
@@ -1069,7 +1136,7 @@ void setup() {
     M5Cardputer.Display.drawString(APP_NAME, SCREEN_W / 2, 36);
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(COL_TEXT, COL_BG);
-    M5Cardputer.Display.drawString("FT8 | FT4 | CW | WSPR  v" APP_VERSION, SCREEN_W / 2, 62);
+    M5Cardputer.Display.drawString("SSB-RX BETA  v" APP_VERSION, SCREEN_W / 2, 62);
 
     // Play the user's callsign in Morse code FIRST, completely isolated from USB Host & CAT init
     cw_engine_play_splash_callsign(g_app.cfg.callsign);

@@ -9,7 +9,8 @@ enum class OpMode : uint8_t {
     FT8  = 0,
     FT4  = 1,
     CW   = 2,
-    WSPR = 3
+    WSPR = 3,
+    SSB  = 4
 };
 
 inline bool is_ftx_mode(OpMode m) {
@@ -86,6 +87,8 @@ struct StationConfig {
     uint8_t  cw_wpm;          // CW keyer WPM (default 18)
     uint8_t  cw_squelch;      // CW decoder squelch: 0=Normal, 1=Strict, 2=Sensitive
     uint8_t  cw_view;         // CW screen view: 0=Decode, 1=Zero-Beat, 2..4=Morse Cheat Sheets 1..3
+    uint8_t  ssb_step_idx;    // SSB tuning step index (0=100Hz..4=10kHz, default 2=1kHz)
+    uint8_t  ssb_lpf_mode;    // Local RX audio LPF (0=1.8k, 1=2.4k, 2=2.8k)
     uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
     uint8_t  wf_palette;      // 0=Classic(WSJT-X), 1=Mono, 2=Green, 3=Rainbow
     uint8_t  wf_contrast;     // 0=Normal, 1=Sharp (default), 2=Ultra
@@ -121,6 +124,9 @@ struct AppState {
     int8_t            battery_pct;      // Cardputer-Adv battery % (0..100, -1=unknown)
     volatile int16_t  smeter_db;        // QMX+ S-meter reading from SM;
     volatile bool     smeter_valid;
+    volatile bool     ssb_usb;          // true=USB (MD2;), false=LSB (MD1;)
+    volatile int16_t  qmx_af_gain;      // QMX+ AF gain reading from AG;
+    volatile bool     qmx_af_valid;
     volatile uint16_t swr_x100;         // QMX+ TX SWR in hundredths from SW; (121=1.21)
     volatile bool     swr_tripped;      // Set true if SWR guard aborted TX
 

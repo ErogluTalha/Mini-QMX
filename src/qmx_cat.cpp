@@ -100,12 +100,22 @@ static void handle_cat_frame(const char* frame) {
             app_state_unlock();
         }
     }
-    // MDx; -> Mode (3=CW, 6=DIGI, 2=USB, 1=LSB, 7=CWR)
+    // MDx; -> Mode (1=LSB, 2=USB, 3=CW, 6=DIGI, 7=CWR)
     else if (frame[0] == 'M' && frame[1] == 'D' && n >= 3 && isdigit((unsigned char)frame[2])) {
         uint8_t md = (uint8_t)(frame[2] - '0');
         app_state_lock();
         g_app.radio_mode_code = md;
+        if (md == 1 || md == 2) {
+            g_app.ssb_usb = (md == 2);
+        }
         app_state_unlock();
+    }
+    // AG...; -> QMX+ AF Gain (volume, steps of 0.25 dB or integer dB)
+    else if (frame[0] == 'A' && frame[1] == 'G' && n >= 3) {
+        const char* p = frame + 2;
+        if (*p == '0' && n >= 5) p++;
+        g_app.qmx_af_gain  = (int16_t)atoi(p);
+        g_app.qmx_af_valid = true;
     }
     // SM...; -> QMX+ S-Meter reading (returns dB or integer value)
     else if (frame[0] == 'S' && frame[1] == 'M' && n >= 3) {
@@ -162,6 +172,7 @@ static uint32_t preset_freq_for_mode(uint8_t band_idx, OpMode mode) {
         case OpMode::FT4:  return kBandPresets[band_idx].ft4_hz;
         case OpMode::CW:   return kBandPresets[band_idx].cw_hz;
         case OpMode::WSPR: return kBandPresets[band_idx].wspr_hz;
+        case OpMode::SSB:  return kBandPresets[band_idx].ssb_hz;
     }
     return kBandPresets[band_idx].ft8_hz;
 }
@@ -212,9 +223,26 @@ bool qmx_cat_query_freq() {
     return qmx_cat_send("FA;");
 }
 
+bool qmx_cat_default_ssb_is_usb(uint32_t freq_hz) {
+    // Standard amateur SSB convention: USB on 60m and >=10 MHz, LSB on 160m/80m/40m
+    return (freq_hz >= 10000000UL || (freq_hz >= 5250000UL && freq_hz <= 5450000UL));
+}
+
+bool qmx_cat_set_ssb_sideband(bool usb) {
+    g_app.ssb_usb  = usb;
+    g_app.ui_dirty = true;
+    return qmx_cat_send(usb ? "MD2;" : "MD1;");
+}
+
+bool qmx_cat_query_af_gain() {
+    return qmx_cat_send("AG;");
+}
+
 bool qmx_cat_set_mode(OpMode mode) {
-    // QMX+ CAT MD: 6 = DIGI (pure single-tone FSK for FT8/FT4/WSPR), 3 = CW
-    const char* cmd = (mode == OpMode::CW) ? "MD3;" : "MD6;";
+    // QMX+ CAT MD: 6 = DIGI (FT8/FT4/WSPR), 3 = CW, 2 = USB, 1 = LSB
+    const char* cmd = (mode == OpMode::CW)  ? "MD3;" :
+                      (mode == OpMode::SSB) ? (g_app.ssb_usb ? "MD2;" : "MD1;") :
+                                              "MD6;";
     return qmx_cat_send(cmd);
 }
 
@@ -264,6 +292,7 @@ bool qmx_cat_set_cw_wpm(uint8_t wpm) {
 }
 
 bool qmx_cat_send_cw_text(const char* text) {
+    if (g_app.cfg.mode == OpMode::SSB) return false; // Strict RX-only guard
     if (!text || text[0] == '\0' || !qmx_usb_is_cat_ready()) return false;
 
     char clean[64];
@@ -312,6 +341,7 @@ bool qmx_cat_abort_cw() {
 }
 
 bool qmx_cat_tx_on() {
+    if (g_app.cfg.mode == OpMode::SSB) return false; // Strict RX-only guard
     g_app.swr_tripped = false;
     g_app.swr_x100    = 0;
     bool ok = qmx_cat_send("TX;");
@@ -320,6 +350,7 @@ bool qmx_cat_tx_on() {
 }
 
 bool qmx_cat_set_tone(float tone_hz) {
+    if (g_app.cfg.mode == OpMode::SSB) return false; // Strict RX-only guard
     char cmd[24];
     snprintf(cmd, sizeof(cmd), "TA%.2f;", tone_hz);
     return qmx_cat_send(cmd);
@@ -413,6 +444,9 @@ void qmx_cat_poll() {
         app_state_unlock();
 
         uint32_t freq = preset_freq_for_mode(band, mode);
+        if (mode == OpMode::SSB) {
+            g_app.ssb_usb = qmx_cat_default_ssb_is_usb(freq);
+        }
         qmx_cat_set_mode(mode);
         vTaskDelay(pdMS_TO_TICKS(40));
         qmx_cat_send("RX;");
@@ -422,6 +456,9 @@ void qmx_cat_poll() {
         if (mode == OpMode::CW) {
             qmx_cat_set_cw_wpm(wpm);
             vTaskDelay(pdMS_TO_TICKS(40));
+        } else if (mode == OpMode::SSB) {
+            qmx_cat_query_af_gain();
+            vTaskDelay(pdMS_TO_TICKS(30));
         }
         qmx_cat_sync_time_from_qmx();
         s_last_vfo_ms   = millis();
@@ -429,6 +466,7 @@ void qmx_cat_poll() {
     } else if (!connected && s_was_connected) {
         s_was_connected    = false;
         g_app.smeter_valid = false;
+        g_app.qmx_af_valid = false;
         g_app.swr_x100     = 0;
     }
 
@@ -443,14 +481,18 @@ void qmx_cat_poll() {
             qmx_cat_check_swr_guard();
         }
     } else {
-        // RX: poll S-meter every 500 ms and VFO frequency every 3 seconds
-        if ((now - s_last_meter_ms) >= 500) {
+        // RX: poll S-meter (300 ms in SSB for smooth meter, 500 ms otherwise) and VFO every 3s
+        uint32_t sm_interval = (g_app.cfg.mode == OpMode::SSB) ? 300UL : 500UL;
+        if ((now - s_last_meter_ms) >= sm_interval) {
             s_last_meter_ms = now;
             qmx_cat_query_smeter();
         }
         if ((now - s_last_vfo_ms) >= 3000) {
             s_last_vfo_ms = now;
             qmx_cat_query_freq();
+            if (g_app.cfg.mode == OpMode::SSB) {
+                qmx_cat_query_af_gain();
+            }
         }
     }
 }

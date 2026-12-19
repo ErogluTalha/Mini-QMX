@@ -249,6 +249,7 @@ static const char* mode_short_label(OpMode m) {
         case OpMode::FT4:  return "FT4";
         case OpMode::CW:   return "CW ";
         case OpMode::WSPR: return "WSP";
+        case OpMode::SSB:  return g_app.ssb_usb ? "USB" : "LSB";
     }
     return "FT8";
 }
@@ -299,9 +300,11 @@ static void draw_top_bar() {
     app_state_unlock();
 
     // Mode / TX / Practice pill (x=1..28)
-    uint16_t mode_bg = (mode == OpMode::FT8) ? 0x03EF :
-                       (mode == OpMode::FT4) ? 0x801F :
-                       (mode == OpMode::CW)  ? 0x04A0 : 0x6018;
+    uint16_t mode_bg = (mode == OpMode::FT8)  ? 0x03EF :
+                       (mode == OpMode::FT4)  ? 0x801F :
+                       (mode == OpMode::CW)   ? 0x04A0 :
+                       (mode == OpMode::WSPR) ? 0x6018 :
+                                                (g_app.ssb_usb ? 0x0392 : 0x71D2);
     uint16_t badge_bg = tx_now ? COL_RED : (prac_now ? COL_ORANGE : mode_bg);
     const char* badge_txt = tx_now ? "TX!" : (prac_now ? "PRC" : mode_short_label(mode));
     s_bar_spr.fillRoundRect(1, 1, 25, 11, 2, badge_bg);
@@ -508,6 +511,13 @@ static void draw_waterfall() {
         uint16_t cur_col = g_app.wspr_tx_active ? COL_RED : COL_MAGENTA;
         s_wf_spr.fillTriangle(tx_x - 3, 0, tx_x + 3, 0, tx_x, 4, cur_col);
         s_wf_spr.drawFastVLine(tx_x, 4, UI_WF_H - 4, cur_col);
+    } else if (mode == OpMode::SSB) {
+        uint8_t lpf_i = (g_app.cfg.ssb_lpf_mode <= 2) ? g_app.cfg.ssb_lpf_mode : 1;
+        int x_lo = ft8_hz_to_x(300.0f);
+        int x_hi = ft8_hz_to_x((float)kSsbLpfHz[lpf_i]);
+        s_wf_spr.drawFastHLine(x_lo, 0, x_hi - x_lo + 1, COL_CYAN);
+        s_wf_spr.drawFastVLine(x_lo, 0, UI_WF_H, 0x0392);
+        s_wf_spr.drawFastVLine(x_hi, 0, UI_WF_H, 0x0392);
     } else {
         int cx = SCREEN_W / 2;
         uint16_t cw_col = g_app.cw_tone_active ? COL_GREEN : COL_YELLOW;
@@ -927,6 +937,124 @@ static void draw_decoder_wspr() {
 }
 
 // ----------------------------------------------------------------------------
+// 3c. SSB RX-Only Fixed Hybrid Panel (240 x 55 @ y=64)
+// ----------------------------------------------------------------------------
+static void draw_decoder_ssb() {
+    static float s_ssb_sm_smooth = 0.0f;
+    static float s_ssb_sm_peak   = 0.0f;
+
+    uint32_t freq_hz;
+    uint8_t  band_idx, sidx, lpf_i;
+    int16_t  smdb, af_gain;
+    bool     cat_ok, sm_ok, af_ok, spk_on;
+
+    app_state_lock();
+    freq_hz  = g_app.radio_freq_hz;
+    band_idx = (g_app.cfg.band_idx < kNumBands) ? g_app.cfg.band_idx : kDefaultBandIdx;
+    sidx     = (g_app.cfg.ssb_step_idx <= 4) ? g_app.cfg.ssb_step_idx : 2;
+    lpf_i    = (g_app.cfg.ssb_lpf_mode <= 2) ? g_app.cfg.ssb_lpf_mode : 1;
+    smdb     = g_app.smeter_db;
+    sm_ok    = g_app.smeter_valid;
+    af_gain  = g_app.qmx_af_gain;
+    af_ok    = g_app.qmx_af_valid;
+    cat_ok   = g_app.cat_ready;
+    spk_on   = g_app.cfg.rx_audio_mon;
+    app_state_unlock();
+
+    // Fallback smoothly to live audio peak when QMX+ S-meter isn't ready
+    float raw_db = (cat_ok && sm_ok) ? (float)smdb : (g_app.audio_peak * 64.0f);
+    if (raw_db < 0.0f) raw_db = 0.0f;
+    if (raw_db > 74.0f) raw_db = 74.0f;
+    s_ssb_sm_smooth = 0.65f * s_ssb_sm_smooth + 0.35f * raw_db;
+    if (s_ssb_sm_smooth > s_ssb_sm_peak) {
+        s_ssb_sm_peak = s_ssb_sm_smooth;
+    } else {
+        s_ssb_sm_peak -= 0.35f;
+        if (s_ssb_sm_peak < s_ssb_sm_smooth) s_ssb_sm_peak = s_ssb_sm_smooth;
+    }
+
+    s_dec_spr.fillSprite(0x0021);
+    s_dec_spr.drawFastHLine(0, 0, SCREEN_W, COL_BORDER);
+
+    // Row 1: Large VFO frequency + RX ONLY pill + Step badge
+    uint32_t mhz = freq_hz / 1000000UL;
+    uint32_t khz = (freq_hz % 1000000UL) / 1000UL;
+    uint32_t h10 = (freq_hz % 1000UL) / 10UL;
+    char vfo[16];
+    snprintf(vfo, sizeof(vfo), "%2lu.%03lu.%02lu",
+             (unsigned long)mhz, (unsigned long)khz, (unsigned long)h10);
+    s_dec_spr.setTextDatum(TL_DATUM);
+    s_dec_spr.setTextSize(2);
+    s_dec_spr.setTextColor(COL_CYAN, 0x0021);
+    s_dec_spr.drawString(vfo, 4, 4);
+
+    s_dec_spr.setTextSize(1);
+    s_dec_spr.setTextColor(COL_DIM, 0x0021);
+    s_dec_spr.drawString("MHz", 115, 11);
+
+    // RX ONLY green badge
+    s_dec_spr.fillRoundRect(142, 4, 50, 12, 2, 0x0260);
+    s_dec_spr.setTextDatum(MC_DATUM);
+    s_dec_spr.setTextColor(COL_GREEN, 0x0260);
+    s_dec_spr.drawString("RX ONLY", 167, 10);
+
+    // Step badge
+    static const char* kStepShort[5] = { "100H", "500H", "1kHz", "5kHz", "10kH" };
+    s_dec_spr.fillRoundRect(196, 4, 40, 12, 2, 0x2124);
+    s_dec_spr.setTextColor(COL_YELLOW, 0x2124);
+    s_dec_spr.drawString(kStepShort[sidx], 216, 10);
+
+    // Row 2: Band, Local LPF, QMX+ AF Gain, Speaker status
+    static const char* kLpfShort[3] = { "1.8k", "2.4k", "2.8k" };
+    char af_str[10];
+    if (cat_ok && af_ok) {
+        snprintf(af_str, sizeof(af_str), "AF:%d", (int)af_gain);
+    } else {
+        strcpy(af_str, "AF:--");
+    }
+    char mid_line[42];
+    snprintf(mid_line, sizeof(mid_line), "%-4s FLT:%s  %-6s  SPK:%s",
+             kBandPresets[band_idx].name,
+             kLpfShort[lpf_i],
+             af_str,
+             spk_on ? "ON" : "OFF");
+    s_dec_spr.setTextDatum(TL_DATUM);
+    s_dec_spr.setTextColor(COL_TEXT, 0x0021);
+    s_dec_spr.drawString(mid_line, 4, 24);
+
+    // Row 3: 24-segment color S-Meter with white Peak Hold marker
+    s_dec_spr.setTextColor(COL_DIM, 0x0021);
+    s_dec_spr.drawString("S", 4, 40);
+
+    const int mx = 14, my = 38, mw = 186, mh = 13;
+    s_dec_spr.fillRect(mx, my, mw, mh, 0x0841);
+    s_dec_spr.drawRect(mx, my, mw, mh, COL_BORDER);
+
+    const int segs = 24;
+    int lit = (int)((s_ssb_sm_smooth / 74.0f) * (float)segs + 0.5f);
+    if (lit > segs) lit = segs;
+    const int sw = (mw - 4) / segs; // 7 px per segment
+    for (int i = 0; i < segs; ++i) {
+        int sx = mx + 3 + i * sw;
+        uint16_t on_col  = (i >= 17) ? COL_RED    : ((i >= 11) ? COL_YELLOW : COL_GREEN);
+        uint16_t off_col = (i >= 17) ? 0x2800     : 0x10A2;
+        s_dec_spr.fillRect(sx, my + 2, sw - 2, mh - 4, (i < lit) ? on_col : off_col);
+    }
+
+    int px = mx + 2 + (int)((s_ssb_sm_peak / 74.0f) * (float)(mw - 6));
+    if (px < mx + 2) px = mx + 2;
+    if (px > mx + mw - 4) px = mx + mw - 4;
+    s_dec_spr.fillRect(px, my + 1, 2, mh - 2, TFT_WHITE);
+
+    char sunit[8];
+    format_smeter((int16_t)s_ssb_sm_smooth, sunit, sizeof(sunit));
+    s_dec_spr.setTextColor((s_ssb_sm_smooth >= 54.0f) ? COL_RED : COL_GREEN, 0x0021);
+    s_dec_spr.drawString(sunit, 205, 40);
+
+    s_dec_spr.pushSprite(0, UI_DEC_Y);
+}
+
+// ----------------------------------------------------------------------------
 // 4. Bottom Status / TX Softkey Bar (240 x 16 @ y=119)
 // ----------------------------------------------------------------------------
 static void draw_bottom_bar() {
@@ -1000,6 +1128,14 @@ static void draw_bottom_bar() {
             s_bar_spr.drawString("1/2 T:Arm P:dBm O:Hop F:Clr ,//:Hz", 3, 4);
         } else {
             s_bar_spr.drawString("2/2 B:Bnd G:GPS V:Aud L:Log W:WF", 3, 4);
+        }
+    } else if (g_app.cfg.mode == OpMode::SSB) {
+        uint8_t page = (uint8_t)((now / 3000UL) % 2UL);
+        s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+        if (page == 0) {
+            s_bar_spr.drawString("1/2 ,//:Tune ;/.:Step S:SB F:Flt", 3, 4);
+        } else {
+            s_bar_spr.drawString("2/2 B:Bnd V:Aud G:GPS W:WF M:Menu", 3, 4);
         }
     } else {
         if (g_app.cw_practice_active) {
@@ -1391,13 +1527,15 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("TAB:Mode `:Menu/Stop BtnA:GPS", ox + 6, oy + 17);
         d.setTextColor(COL_CYAN, 0x0861);
-        d.drawString("All(CW:Fn+): X:Cl B:Bn G:GP V:Au", ox + 6, oy + 28);
-        d.drawString("All(CW:Fn+): L:Lg W:WF -/=:Gn H", ox + 6, oy + 39);
+        d.drawString("All(CW:Fn+): X:Cl B:Bn G:GP V:Au", ox + 6, oy + 27);
+        d.drawString("All(CW:Fn+): L:Lg W:WF -/=:Gn H", ox + 6, oy + 37);
         d.setTextColor(COL_TEXT, 0x0861);
-        d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 50);
-        d.drawString("FTx: N:Flt F:Clr K:Mtch A:DT", ox + 6, oy + 61);
-        d.drawString("CW : Fn+ C:Vw T:ZB R:Rec S:Sq", ox + 6, oy + 72);
-        d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 83);
+        d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 47);
+        d.drawString("FTx: N:Flt F:Clr K:Mtch A:DT", ox + 6, oy + 57);
+        d.drawString("CW : Fn+ C:Vw T:ZB R:Rec S:Sq", ox + 6, oy + 67);
+        d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 77);
+        d.setTextColor(COL_GREEN, 0x0861);
+        d.drawString("SSB: ,//:Tn ;/.:Stp S:SB F:Flt", ox + 6, oy + 87);
     }
 }
 
@@ -1500,6 +1638,8 @@ void ui_render_frame() {
             draw_decoder_ftx();
         } else if (g_app.cfg.mode == OpMode::WSPR) {
             draw_decoder_wspr();
+        } else if (g_app.cfg.mode == OpMode::SSB) {
+            draw_decoder_ssb();
         } else {
             draw_decoder_cw();
         }

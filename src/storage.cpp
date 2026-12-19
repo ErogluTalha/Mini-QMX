@@ -119,6 +119,8 @@ void storage_load_config(StationConfig* cfg) {
     cfg->cw_wpm          = CW_DEFAULT_WPM;
     cfg->cw_squelch      = 0;  // 0=Normal, 1=Strict, 2=Sensitive
     cfg->cw_view         = 0;  // 0=Decode, 1=Zero-Beat, 2..4=Morse Cheat Sheets 1..3
+    cfg->ssb_step_idx    = 2;  // 1 kHz default SSB tuning step
+    cfg->ssb_lpf_mode    = 1;  // 2.4 kHz default local RX audio LPF
     cfg->wf_gain        = 25;
     cfg->wf_palette     = 0;  // 0=Classic (WSJT-X dark/gold), 1=Mono, 2=Green, 3=Rainbow
     cfg->wf_contrast    = 1;  // 0=Normal, 1=Sharp, 2=Ultra
@@ -152,7 +154,7 @@ void storage_load_config(StationConfig* cfg) {
     cfg->band_idx = (b < kNumBands) ? b : kDefaultBandIdx;
 
     uint8_t m = s_prefs.getUChar("mode", 0);
-    cfg->mode = (m <= (uint8_t)OpMode::WSPR) ? (OpMode)m : OpMode::FT8;
+    cfg->mode = (m <= (uint8_t)OpMode::SSB) ? (OpMode)m : OpMode::FT8;
 
     cfg->ft8_tx_hz = s_prefs.getUShort("ft8hz", 1500);
     if (cfg->ft8_tx_hz < 250 || cfg->ft8_tx_hz > 2750) cfg->ft8_tx_hz = 1500;
@@ -170,6 +172,12 @@ void storage_load_config(StationConfig* cfg) {
 
     cfg->cw_view = s_prefs.getUChar("cwview", 0);
     if (cfg->cw_view > 4) cfg->cw_view = 0;
+
+    cfg->ssb_step_idx = s_prefs.getUChar("ssbstep", 2);
+    if (cfg->ssb_step_idx > 4) cfg->ssb_step_idx = 2;
+
+    cfg->ssb_lpf_mode = s_prefs.getUChar("ssblpf", 1);
+    if (cfg->ssb_lpf_mode > 2) cfg->ssb_lpf_mode = 1;
 
     cfg->wf_gain = s_prefs.getUChar("wfgain", 25);
     if (cfg->wf_gain > 60) cfg->wf_gain = 25;
@@ -225,6 +233,8 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUChar("cwwpm", cfg->cw_wpm);
     s_prefs.putUChar("cwsql", cfg->cw_squelch);
     s_prefs.putUChar("cwview", cfg->cw_view);
+    s_prefs.putUChar("ssbstep", cfg->ssb_step_idx);
+    s_prefs.putUChar("ssblpf", cfg->ssb_lpf_mode);
     s_prefs.putUChar("wfgain", cfg->wf_gain);
     s_prefs.putUChar("wfpal", cfg->wf_palette);
     s_prefs.putUChar("wfcon", cfg->wf_contrast);
