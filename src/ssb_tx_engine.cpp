@@ -102,9 +102,12 @@ static void mic_buf_ready_cb(void* args, void* data, size_t length) {
 
 static void ssb_tx_task(void* arg) {
     (void)arg;
-    Biquad hpf;
+    Biquad hpf1;
+    Biquad hpf2;
     Biquad lpf;
     Biquad eq_peak;
+    Biquad post_hpf;
+    Biquad post_lpf;
 
     while (true) {
         if (!s_start_req) {
@@ -188,14 +191,20 @@ static void ssb_tx_task(void* arg) {
         qmx_cat_ssb_ptt(true);
         app_set_toast(s_tone_mode ? "2-TONE TX 700+1900Hz (T/ESC)" : "SSB MIC TX ON (SPC/ESC Stop)", 1800);
 
-        // 4. Configure speech bandpass (300/380..2700 Hz @ 12 kHz), DX peaking EQ & Two-Tone state
+        // 4. Configure speech bandpass (4th-order HPF 300/380 Hz + 2700 Hz LPF @ 12 kHz),
+        //    DX peaking EQ, post-limiter bandpass & Two-Tone state
         uint8_t cur_eq = g_app.cfg.ssb_tx_eq;
-        hpf.set_hpf(12000.0f, cur_eq ? 380.0f : 300.0f);
+        float hpf_fc = cur_eq ? 380.0f : 300.0f;
+        hpf1.set_hpf(12000.0f, hpf_fc, 0.5412f);
+        hpf2.set_hpf(12000.0f, hpf_fc, 1.3066f);
         lpf.set_lpf(12000.0f, 2700.0f);
         eq_peak.set_peaking(12000.0f, 2000.0f, 4.5f, 1.1f);
-        float raw_env   = 0.0f;
-        float comp_env  = 0.0f;
-        float vu_smooth = 0.0f;
+        post_hpf.set_hpf(12000.0f, 300.0f, 0.7071f);
+        post_lpf.set_lpf(12000.0f, 2700.0f, 0.7071f);
+        float raw_env     = 0.0f;
+        float noise_floor = 0.002f;
+        float comp_env    = 0.0f;
+        float vu_smooth   = 0.0f;
 
         float ph1 = 0.0f, ph2 = 0.0f;
         const float dph1 = 2.0f * (float)M_PI * 700.0f  / 12000.0f;
@@ -249,7 +258,9 @@ static void ssb_tx_task(void* arg) {
                     bool    gate_on   = g_app.cfg.ssb_tx_gate;
                     if (eq_mode != cur_eq) {
                         cur_eq = eq_mode;
-                        hpf.set_hpf(12000.0f, cur_eq ? 380.0f : 300.0f);
+                        float new_fc = cur_eq ? 380.0f : 300.0f;
+                        hpf1.set_hpf(12000.0f, new_fc, 0.5412f);
+                        hpf2.set_hpf(12000.0f, new_fc, 1.3066f);
                     }
 
                     // Clean linear pre-gain (25%=4.5x, 100%=18x, 200%=36x)
@@ -258,25 +269,37 @@ static void ssb_tx_task(void* arg) {
 
                     for (size_t i = 0; i < kMicChunk; ++i) {
                         float x = (float)src[i] * (1.0f / 32768.0f);
-                        float y = lpf.process(hpf.process(x));
+                        // 4th-order Butterworth HPF (24 dB/oct) + 2700 Hz LPF
+                        float y = lpf.process(hpf2.process(hpf1.process(x)));
 
                         // Optional DX TX EQ (+4.5 dB presence around 2 kHz + 380 Hz bass cut)
                         if (eq_mode == 1) {
                             y = eq_peak.process(y);
                         }
 
-                        // Optional raw (pre-gain) envelope noise gate
+                        // Optional adaptive room-noise gate (pre-gain envelope)
                         float gate_gain = 1.0f;
                         if (gate_on) {
                             float ax = fabsf(y);
                             if (ax > raw_env) raw_env += 0.12f * (ax - raw_env);
                             else              raw_env += 0.0015f * (ax - raw_env);
 
-                            if (raw_env < 0.0025f) {
-                                gate_gain = 0.05f;
-                            } else if (raw_env < 0.0075f) {
-                                float t = (raw_env - 0.0025f) / (0.0075f - 0.0025f);
-                                gate_gain = 0.05f + t * 0.95f;
+                            // Adapt noise floor down quickly on silence, up slowly only near floor
+                            if (raw_env < noise_floor) {
+                                noise_floor += 0.02f * (raw_env - noise_floor);
+                            } else if (raw_env < noise_floor * 2.2f) {
+                                noise_floor += 0.0004f * (raw_env - noise_floor);
+                            }
+                            if (noise_floor < 0.0012f) noise_floor = 0.0012f;
+                            if (noise_floor > 0.012f)  noise_floor = 0.012f;
+
+                            float thr_lo = noise_floor * 1.8f;
+                            float thr_hi = noise_floor * 3.8f;
+                            if (raw_env < thr_lo) {
+                                gate_gain = 0.04f;
+                            } else if (raw_env < thr_hi) {
+                                float t = (raw_env - thr_lo) / (thr_hi - thr_lo);
+                                gate_gain = 0.04f + t * 0.96f;
                             }
                         }
 
@@ -307,6 +330,11 @@ static void ssb_tx_task(void* arg) {
 
                         // Smooth peak limiter -> full-scale QMX+ PEP without hard clipping
                         y = 0.94f * tanhf(y);
+
+                        // 2nd-stage post-limiter bandpass (300-2700 Hz) to strip >2.7 kHz harmonics
+                        y = post_lpf.process(post_hpf.process(y));
+                        if (y > 0.96f)  y = 0.96f;
+                        if (y < -0.96f) y = -0.96f;
                         s_mic_proc[i] = y;
 
                         float ap = fabsf(y);

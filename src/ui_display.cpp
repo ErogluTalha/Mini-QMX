@@ -1246,12 +1246,12 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
     d.setTextDatum(TL_DATUM);
 
     if (g_app.overlay == UiOverlay::MENU) {
-        // 4-Tab Categorized Menu: [GEN] [FTx] [CW] [STA]
-        uint8_t tab = g_app.menu_tab & 3U;
-        static const char* kTabLabels[4] = { "GEN", "FTx", "CW/S", "STA" };
-        const int tw = 51;
-        for (int t = 0; t < 4; ++t) {
-            int tx = ox + 5 + t * (tw + 2);
+        // 5-Tab Categorized Menu: [GEN] [FTx] [CW] [SSB] [STA]
+        uint8_t tab = (g_app.menu_tab < 5U) ? g_app.menu_tab : 0U;
+        static const char* kTabLabels[5] = { "GEN", "FTx", "CW", "SSB", "STA" };
+        const int tw = 40;
+        for (int t = 0; t < 5; ++t) {
+            int tx = ox + 6 + t * (tw + 2);
             bool active = (t == (int)tab);
             uint16_t tbg = active ? COL_CYAN : 0x18E3;
             uint16_t tfg = active ? COL_BG   : COL_TEXT;
@@ -1295,10 +1295,21 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             snprintf(items[3], 34, "CW Squelch: %s", cw_squelch_name(g_app.cfg.cw_squelch));
             snprintf(items[4], 34, "CW Speed : %u WPM", (unsigned)g_app.cfg.cw_wpm);
             snprintf(items[5], 34, "CW Pitch : %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
-            static const char* kCmpLbl[3] = { "OFF", "Norm (3:1)", "DX (6:1)" };
-            snprintf(items[6], 34, "SSB Comp : %s", kCmpLbl[g_app.cfg.ssb_tx_comp <= 2 ? g_app.cfg.ssb_tx_comp : 1]);
-            snprintf(items[7], 34, "SSB TX EQ: %s", g_app.cfg.ssb_tx_eq ? "DX (+4.5dB)" : "Flat");
-            snprintf(items[8], 34, "SSB Gate : %s", g_app.cfg.ssb_tx_gate ? "ON" : "OFF");
+        } else if (tab == 3) {
+            // SSB: Dedicated Voice RX/TX Settings
+            static const char* kStepLbl[5] = { "100Hz", "500Hz", "1kHz", "5kHz", "10kHz" };
+            static const char* kLpfLbl[3]  = { "1.8k LPF", "2.4k LPF", "2.8k LPF" };
+            static const char* kCmpLbl[3]  = { "OFF", "Norm (3:1)", "DX (6:1)" };
+            uint8_t sidx = (g_app.cfg.ssb_step_idx <= 4) ? g_app.cfg.ssb_step_idx : 2;
+            uint8_t lidx = (g_app.cfg.ssb_lpf_mode <= 2) ? g_app.cfg.ssb_lpf_mode : 1;
+            uint8_t cidx = (g_app.cfg.ssb_tx_comp <= 2) ? g_app.cfg.ssb_tx_comp : 1;
+            snprintf(items[0], 34, "Sideband : %s", g_app.ssb_usb ? "USB (MD2)" : "LSB (MD1)");
+            snprintf(items[1], 34, "Tune Step: %s", kStepLbl[sidx]);
+            snprintf(items[2], 34, "RX Filter: %s", kLpfLbl[lidx]);
+            snprintf(items[3], 34, "Mic Gain : %u%%", (unsigned)g_app.cfg.ssb_mic_gain);
+            snprintf(items[4], 34, "TX Comp  : %s", kCmpLbl[cidx]);
+            snprintf(items[5], 34, "TX EQ    : %s", g_app.cfg.ssb_tx_eq ? "DX (+4.5dB)" : "Flat");
+            snprintf(items[6], 34, "TX Gate  : %s", g_app.cfg.ssb_tx_gate ? "Adapt ON" : "OFF");
         } else {
             // STA: Station / Clock / Protection / Log / Stats
             char dstr[10] = {};
@@ -1339,7 +1350,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
 
         d.drawFastHLine(ox + 4, oy + 84, ow - 8, COL_BORDER);
         d.setTextColor(COL_DIM, 0x0861);
-        d.drawString("[1-4/,//]Tab [;/.]Up/Dn [ENT]", ox + 12, oy + 87);
+        d.drawString("[1-5/,//]Tab [;/.]Up/Dn [ENT]", ox + 12, oy + 87);
     }
     else if (g_app.overlay == UiOverlay::SELECT_BAND) {
         d.setTextColor(COL_CYAN, 0x0861);
@@ -1684,10 +1695,11 @@ void ui_apply_brightness() {
 }
 
 int ui_menu_tab_item_count(uint8_t tab) {
-    switch (tab & 3U) {
+    switch ((tab < 5U) ? tab : 0U) {
         case 0:  return 10; // GEN
         case 1:  return 6;  // FTx
-        case 2:  return 9;  // CW / SSB TX Debug
+        case 2:  return 6;  // CW
+        case 3:  return 7;  // SSB
         default: return 9;  // STA
     }
 }

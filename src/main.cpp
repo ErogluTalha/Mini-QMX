@@ -260,7 +260,7 @@ static void cycle_wf_contrast() {
 }
 
 static void handle_menu_select() {
-    uint8_t tab = g_app.menu_tab & 3U;
+    uint8_t tab = (g_app.menu_tab < 5U) ? g_app.menu_tab : 0U;
     int8_t  cur = g_app.menu_cursor;
 
     if (tab == 0) {
@@ -403,23 +403,67 @@ static void handle_menu_select() {
                 app_set_toast(pt, 1500);
                 break;
             }
-            case 6: {
+            default:
+                g_app.overlay = UiOverlay::NONE;
+                break;
+        }
+    } else if (tab == 3) {
+        // SSB: Sideband, Tune Step, RX Filter, Mic Gain, TX Comp, TX EQ, TX Gate
+        static const char* kStepLbls[5] = { "100Hz", "500Hz", "1kHz", "5kHz", "10kHz" };
+        static const char* kLpfLbls[3]  = { "1.8 kHz", "2.4 kHz", "2.8 kHz" };
+        switch (cur) {
+            case 0: {
+                bool next_usb = !g_app.ssb_usb;
+                qmx_cat_set_ssb_sideband(next_usb);
+                app_set_toast(next_usb ? "Sideband: USB (MD2)" : "Sideband: LSB (MD1)", 1600);
+                break;
+            }
+            case 1: {
+                uint8_t sidx = (g_app.cfg.ssb_step_idx <= 4) ? g_app.cfg.ssb_step_idx : 2;
+                g_app.cfg.ssb_step_idx = (uint8_t)((sidx + 1U) % 5U);
+                storage_save_config(&g_app.cfg);
+                char st[24];
+                snprintf(st, sizeof(st), "SSB Step: %s", kStepLbls[g_app.cfg.ssb_step_idx]);
+                app_set_toast(st, 1500);
+                break;
+            }
+            case 2: {
+                uint8_t nf = (uint8_t)((g_app.cfg.ssb_lpf_mode + 1U) % 3U);
+                g_app.cfg.ssb_lpf_mode = nf;
+                audio_dsp_set_ssb_lpf(nf);
+                storage_save_config(&g_app.cfg);
+                char ft[28];
+                snprintf(ft, sizeof(ft), "SSB LPF: %s", kLpfLbls[nf]);
+                app_set_toast(ft, 1600);
+                break;
+            }
+            case 3: {
+                uint8_t ng = (uint8_t)(g_app.cfg.ssb_mic_gain + 25U);
+                if (ng > SSB_MIC_GAIN_MAX) ng = SSB_MIC_GAIN_MIN;
+                g_app.cfg.ssb_mic_gain = ng;
+                storage_save_config(&g_app.cfg);
+                char mt[24];
+                snprintf(mt, sizeof(mt), "Mic Gain: %u%%", (unsigned)ng);
+                app_set_toast(mt, 1500);
+                break;
+            }
+            case 4: {
                 g_app.cfg.ssb_tx_comp = (uint8_t)((g_app.cfg.ssb_tx_comp + 1U) % 3U);
                 storage_save_config(&g_app.cfg);
                 static const char* kCT[3] = { "SSB Comp: OFF", "SSB Comp: Norm (3:1)", "SSB Comp: DX (6:1)" };
                 app_set_toast(kCT[g_app.cfg.ssb_tx_comp], 1800);
                 break;
             }
-            case 7: {
+            case 5: {
                 g_app.cfg.ssb_tx_eq = g_app.cfg.ssb_tx_eq ? 0 : 1;
                 storage_save_config(&g_app.cfg);
                 app_set_toast(g_app.cfg.ssb_tx_eq ? "SSB TX EQ: DX (+4.5dB)" : "SSB TX EQ: Flat", 1800);
                 break;
             }
-            case 8: {
+            case 6: {
                 g_app.cfg.ssb_tx_gate = !g_app.cfg.ssb_tx_gate;
                 storage_save_config(&g_app.cfg);
-                app_set_toast(g_app.cfg.ssb_tx_gate ? "SSB Gate: ON" : "SSB Gate: OFF", 1600);
+                app_set_toast(g_app.cfg.ssb_tx_gate ? "SSB Gate: Adapt ON" : "SSB Gate: OFF", 1600);
                 break;
             }
             default:
@@ -644,22 +688,22 @@ static void handle_keyboard() {
             return;
         }
 
-        // Category tab switching inside MENU: 1..4 direct jump, , (left), / or Tab (right)
+        // Category tab switching inside MENU: 1..5 direct jump, , (left), / or Tab (right)
         if (g_app.overlay == UiOverlay::MENU) {
-            if (first_ch >= '1' && first_ch <= '4') {
+            if (first_ch >= '1' && first_ch <= '5') {
                 g_app.menu_tab    = (uint8_t)(first_ch - '1');
                 g_app.menu_cursor = 0;
                 g_app.ui_dirty    = true;
                 return;
             }
             if (first_ch == ',') {
-                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 3U) & 3U);
+                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 4U) % 5U);
                 g_app.menu_cursor = 0;
                 g_app.ui_dirty    = true;
                 return;
             }
             if (first_ch == '/' || st.tab) {
-                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 1U) & 3U);
+                g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 1U) % 5U);
                 g_app.menu_cursor = 0;
                 g_app.ui_dirty    = true;
                 return;
