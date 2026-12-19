@@ -90,6 +90,9 @@ struct StationConfig {
     uint8_t  ssb_step_idx;    // SSB tuning step index (0=100Hz..4=10kHz, default 2=1kHz)
     uint8_t  ssb_lpf_mode;    // Local RX audio LPF (0=1.8k, 1=2.4k, 2=2.8k)
     uint8_t  ssb_mic_gain;    // Cardputer ES8311 mic gain % (25..200, default 100)
+    uint8_t  ssb_tx_comp;     // SSB TX speech compressor: 0=OFF, 1=Norm, 2=DX
+    uint8_t  ssb_tx_eq;       // SSB TX EQ: 0=Flat, 1=DX (+4.5dB @ 2kHz)
+    bool     ssb_tx_gate;     // SSB TX noise gate: true=ON, false=OFF
     uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
     uint8_t  wf_palette;      // 0=Classic(WSJT-X), 1=Mono, 2=Green, 3=Rainbow
     uint8_t  wf_contrast;     // 0=Normal, 1=Sharp (default), 2=Ultra

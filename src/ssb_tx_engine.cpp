@@ -52,6 +52,21 @@ struct Biquad {
         z1 = z2 = 0.0f;
     }
 
+    void set_peaking(float fs, float f0, float gain_db, float q = 1.1f) {
+        float A     = powf(10.0f, gain_db / 40.0f);
+        float w0    = 2.0f * (float)M_PI * f0 / fs;
+        float cosw  = cosf(w0);
+        float sinw  = sinf(w0);
+        float alpha = sinw / (2.0f * q);
+        float a0    = 1.0f + alpha / A;
+        b0 = (1.0f + alpha * A) / a0;
+        b1 = (-2.0f * cosw) / a0;
+        b2 = (1.0f - alpha * A) / a0;
+        a1 = (-2.0f * cosw) / a0;
+        a2 = (1.0f - alpha / A) / a0;
+        z1 = z2 = 0.0f;
+    }
+
     inline float process(float x) {
         float y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
@@ -89,6 +104,7 @@ static void ssb_tx_task(void* arg) {
     (void)arg;
     Biquad hpf;
     Biquad lpf;
+    Biquad eq_peak;
 
     while (true) {
         if (!s_start_req) {
@@ -172,9 +188,11 @@ static void ssb_tx_task(void* arg) {
         qmx_cat_ssb_ptt(true);
         app_set_toast(s_tone_mode ? "2-TONE TX 700+1900Hz (T/ESC)" : "SSB MIC TX ON (SPC/ESC Stop)", 1800);
 
-        // 4. Configure speech bandpass (300..2700 Hz @ 12 kHz) and Two-Tone oscillator state
-        hpf.set_hpf(12000.0f, 300.0f);
+        // 4. Configure speech bandpass (300/380..2700 Hz @ 12 kHz), DX peaking EQ & Two-Tone state
+        uint8_t cur_eq = g_app.cfg.ssb_tx_eq;
+        hpf.set_hpf(12000.0f, cur_eq ? 380.0f : 300.0f);
         lpf.set_lpf(12000.0f, 2700.0f);
+        eq_peak.set_peaking(12000.0f, 2000.0f, 4.5f, 1.1f);
         float raw_env   = 0.0f;
         float comp_env  = 0.0f;
         float vu_smooth = 0.0f;
@@ -226,6 +244,14 @@ static void ssb_tx_task(void* arg) {
                 uint8_t buf_idx = 0;
                 if (xQueueReceive(s_mic_q, &buf_idx, pdMS_TO_TICKS(50)) == pdTRUE) {
                     const int16_t* src = s_mic_buf[buf_idx];
+                    uint8_t eq_mode   = g_app.cfg.ssb_tx_eq;
+                    uint8_t comp_mode = g_app.cfg.ssb_tx_comp;
+                    bool    gate_on   = g_app.cfg.ssb_tx_gate;
+                    if (eq_mode != cur_eq) {
+                        cur_eq = eq_mode;
+                        hpf.set_hpf(12000.0f, cur_eq ? 380.0f : 300.0f);
+                    }
+
                     // Clean linear pre-gain (25%=4.5x, 100%=18x, 200%=36x)
                     float user_gain = ((float)g_app.cfg.ssb_mic_gain / 100.0f) * 18.0f;
                     float chunk_pk  = 0.0f;
@@ -234,30 +260,48 @@ static void ssb_tx_task(void* arg) {
                         float x = (float)src[i] * (1.0f / 32768.0f);
                         float y = lpf.process(hpf.process(x));
 
-                        // Raw (pre-gain) envelope tracker for smooth room-noise gate
-                        float ax = fabsf(y);
-                        if (ax > raw_env) raw_env += 0.12f * (ax - raw_env);
-                        else              raw_env += 0.0015f * (ax - raw_env);
+                        // Optional DX TX EQ (+4.5 dB presence around 2 kHz + 380 Hz bass cut)
+                        if (eq_mode == 1) {
+                            y = eq_peak.process(y);
+                        }
 
+                        // Optional raw (pre-gain) envelope noise gate
                         float gate_gain = 1.0f;
-                        if (raw_env < 0.0025f) {
-                            gate_gain = 0.05f;
-                        } else if (raw_env < 0.0075f) {
-                            float t = (raw_env - 0.0025f) / (0.0075f - 0.0025f);
-                            gate_gain = 0.05f + t * 0.95f;
+                        if (gate_on) {
+                            float ax = fabsf(y);
+                            if (ax > raw_env) raw_env += 0.12f * (ax - raw_env);
+                            else              raw_env += 0.0015f * (ax - raw_env);
+
+                            if (raw_env < 0.0025f) {
+                                gate_gain = 0.05f;
+                            } else if (raw_env < 0.0075f) {
+                                float t = (raw_env - 0.0025f) / (0.0075f - 0.0025f);
+                                gate_gain = 0.05f + t * 0.95f;
+                            }
                         }
 
                         y *= (user_gain * gate_gain);
 
-                        // Downward-only ~3:1 speech compressor (ALWAYS <= 1.0)
-                        float ay = fabsf(y);
-                        if (ay > comp_env) comp_env += 0.15f * (ay - comp_env);
-                        else               comp_env += 0.0015f * (ay - comp_env);
-
+                        // Selectable Speech Compression (0=OFF, 1=Norm 3:1, 2=DX 6:1 + 1.65x makeup)
                         float comp_g = 1.0f;
-                        if (comp_env > 0.45f) {
-                            float target = 0.45f + (comp_env - 0.45f) * 0.35f;
-                            comp_g = target / comp_env;
+                        if (comp_mode > 0) {
+                            float ay = fabsf(y);
+                            if (ay > comp_env) comp_env += 0.15f * (ay - comp_env);
+                            else               comp_env += 0.0015f * (ay - comp_env);
+
+                            if (comp_mode == 1) {
+                                if (comp_env > 0.45f) {
+                                    float target = 0.45f + (comp_env - 0.45f) * 0.35f;
+                                    comp_g = target / comp_env;
+                                }
+                            } else {
+                                if (comp_env > 0.28f) {
+                                    float target = 0.28f + (comp_env - 0.28f) * 0.16f;
+                                    comp_g = (target / comp_env) * 1.65f;
+                                } else {
+                                    comp_g = 1.65f;
+                                }
+                            }
                         }
                         y *= comp_g;
 

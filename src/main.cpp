@@ -403,6 +403,25 @@ static void handle_menu_select() {
                 app_set_toast(pt, 1500);
                 break;
             }
+            case 6: {
+                g_app.cfg.ssb_tx_comp = (uint8_t)((g_app.cfg.ssb_tx_comp + 1U) % 3U);
+                storage_save_config(&g_app.cfg);
+                static const char* kCT[3] = { "SSB Comp: OFF", "SSB Comp: Norm (3:1)", "SSB Comp: DX (6:1)" };
+                app_set_toast(kCT[g_app.cfg.ssb_tx_comp], 1800);
+                break;
+            }
+            case 7: {
+                g_app.cfg.ssb_tx_eq = g_app.cfg.ssb_tx_eq ? 0 : 1;
+                storage_save_config(&g_app.cfg);
+                app_set_toast(g_app.cfg.ssb_tx_eq ? "SSB TX EQ: DX (+4.5dB)" : "SSB TX EQ: Flat", 1800);
+                break;
+            }
+            case 8: {
+                g_app.cfg.ssb_tx_gate = !g_app.cfg.ssb_tx_gate;
+                storage_save_config(&g_app.cfg);
+                app_set_toast(g_app.cfg.ssb_tx_gate ? "SSB Gate: ON" : "SSB Gate: OFF", 1600);
+                break;
+            }
             default:
                 g_app.overlay = UiOverlay::NONE;
                 break;

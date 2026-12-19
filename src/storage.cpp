@@ -122,6 +122,9 @@ void storage_load_config(StationConfig* cfg) {
     cfg->ssb_step_idx    = 2;  // 1 kHz default SSB tuning step
     cfg->ssb_lpf_mode    = 1;  // 2.4 kHz default local RX audio LPF
     cfg->ssb_mic_gain    = SSB_MIC_GAIN_DEF;
+    cfg->ssb_tx_comp     = 1;    // 0=OFF, 1=Norm, 2=DX
+    cfg->ssb_tx_eq       = 0;    // 0=Flat, 1=DX (+4.5dB @ 2kHz)
+    cfg->ssb_tx_gate     = true; // Noise gate ON by default
     cfg->wf_gain        = 25;
     cfg->wf_palette     = 0;  // 0=Classic (WSJT-X dark/gold), 1=Mono, 2=Green, 3=Rainbow
     cfg->wf_contrast    = 1;  // 0=Normal, 1=Sharp, 2=Ultra
@@ -185,6 +188,14 @@ void storage_load_config(StationConfig* cfg) {
         cfg->ssb_mic_gain = SSB_MIC_GAIN_DEF;
     }
 
+    cfg->ssb_tx_comp = s_prefs.getUChar("ssbcmp", 1);
+    if (cfg->ssb_tx_comp > 2) cfg->ssb_tx_comp = 1;
+
+    cfg->ssb_tx_eq = s_prefs.getUChar("ssbeq", 0);
+    if (cfg->ssb_tx_eq > 1) cfg->ssb_tx_eq = 0;
+
+    cfg->ssb_tx_gate = s_prefs.getBool("ssbgat", true);
+
     cfg->wf_gain = s_prefs.getUChar("wfgain", 25);
     if (cfg->wf_gain > 60) cfg->wf_gain = 25;
 
@@ -242,6 +253,9 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putUChar("ssbstep", cfg->ssb_step_idx);
     s_prefs.putUChar("ssblpf", cfg->ssb_lpf_mode);
     s_prefs.putUChar("micgn", cfg->ssb_mic_gain);
+    s_prefs.putUChar("ssbcmp", cfg->ssb_tx_comp);
+    s_prefs.putUChar("ssbeq", cfg->ssb_tx_eq);
+    s_prefs.putBool("ssbgat", cfg->ssb_tx_gate);
     s_prefs.putUChar("wfgain", cfg->wf_gain);
     s_prefs.putUChar("wfpal", cfg->wf_palette);
     s_prefs.putUChar("wfcon", cfg->wf_contrast);

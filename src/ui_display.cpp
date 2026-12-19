@@ -454,9 +454,15 @@ static void draw_waterfall() {
             s_wf_spr.setTextColor(COL_YELLOW, 0x1000);
             s_wf_spr.drawString(mt, vx + vw + 5, vy + 3);
 
+            char dbg_line[40];
+            static const char* kCmpS[3] = { "OFF", "NRM", "DX" };
+            snprintf(dbg_line, sizeof(dbg_line), "CMP:%s  EQ:%s  GT:%s  [/]:Mic",
+                     kCmpS[g_app.cfg.ssb_tx_comp <= 2 ? g_app.cfg.ssb_tx_comp : 1],
+                     g_app.cfg.ssb_tx_eq ? "DX" : "FLT",
+                     g_app.cfg.ssb_tx_gate ? "ON" : "OFF");
             s_wf_spr.setTextDatum(MC_DATUM);
             s_wf_spr.setTextColor(COL_ORANGE, 0x1000);
-            s_wf_spr.drawString("MIC: [ / ] Gain   [SPC/ESC] Stop", SCREEN_W / 2, 40);
+            s_wf_spr.drawString(dbg_line, SCREEN_W / 2, 40);
             s_wf_spr.setTextDatum(TL_DATUM);
             s_wf_spr.pushSprite(0, UI_WF_Y);
             return;
@@ -1242,7 +1248,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
     if (g_app.overlay == UiOverlay::MENU) {
         // 4-Tab Categorized Menu: [GEN] [FTx] [CW] [STA]
         uint8_t tab = g_app.menu_tab & 3U;
-        static const char* kTabLabels[4] = { "GEN", "FTx", "CW", "STA" };
+        static const char* kTabLabels[4] = { "GEN", "FTx", "CW/S", "STA" };
         const int tw = 51;
         for (int t = 0; t < 4; ++t) {
             int tx = ox + 5 + t * (tw + 2);
@@ -1289,6 +1295,10 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
             snprintf(items[3], 34, "CW Squelch: %s", cw_squelch_name(g_app.cfg.cw_squelch));
             snprintf(items[4], 34, "CW Speed : %u WPM", (unsigned)g_app.cfg.cw_wpm);
             snprintf(items[5], 34, "CW Pitch : %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
+            static const char* kCmpLbl[3] = { "OFF", "Norm (3:1)", "DX (6:1)" };
+            snprintf(items[6], 34, "SSB Comp : %s", kCmpLbl[g_app.cfg.ssb_tx_comp <= 2 ? g_app.cfg.ssb_tx_comp : 1]);
+            snprintf(items[7], 34, "SSB TX EQ: %s", g_app.cfg.ssb_tx_eq ? "DX (+4.5dB)" : "Flat");
+            snprintf(items[8], 34, "SSB Gate : %s", g_app.cfg.ssb_tx_gate ? "ON" : "OFF");
         } else {
             // STA: Station / Clock / Protection / Log / Stats
             char dstr[10] = {};
@@ -1677,7 +1687,7 @@ int ui_menu_tab_item_count(uint8_t tab) {
     switch (tab & 3U) {
         case 0:  return 10; // GEN
         case 1:  return 6;  // FTx
-        case 2:  return 6;  // CW
+        case 2:  return 9;  // CW / SSB TX Debug
         default: return 9;  // STA
     }
 }
