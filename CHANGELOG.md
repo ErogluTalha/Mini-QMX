@@ -10,6 +10,15 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 
 ---
 
+## [v1.3.1.1] - 2026-12-19
+### Fixed (QMX+ CW Stuck-TX on Power-On / USB Connect)
+- **De-asserted USB CDC DTR/RTS on Connect ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**
+  - Changed `SET_CONTROL_LINE_STATE` from `DTR=1, RTS=1` (`0x0003`) to **`DTR=0, RTS=0` (`0x0000`)** so QMX+ `Key from USB DTR` / PTT never locks the radio into continuous TX when powered on or connected in CW mode.
+- **Hardened CAT Connect & CW Abort Safety ([src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - Increased cold-boot CAT settle delay (`250 ms` → `400 ms`), added explicit **`KD0;`** + **`RX;`** safety unkey on connect in CW mode, sent `KS` only in CW mode, and enhanced `ESC` CW abort with **`KY0;`** + **`KD0;`** + **`RX;`**.
+
+---
+
 ## [v1.3.1] - 2026-12-18
 ### Added & Improved (5-Channel Hann Goertzel CW DSP, Zero-Beat Needle & Morse Cheat Sheets)
 - **Upgraded CW Decoder DSP ([src/cw_engine.cpp](src/cw_engine.cpp)):**

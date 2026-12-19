@@ -10,6 +10,15 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.1.1] - 2026-12-19
+### Düzeltildi (CW Modunda QMX+ Açılışında Gönderimde Takılı Kalma)
+- **USB CDC Bağlantısında DTR/RTS Kapatıldı ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**
+  - `SET_CONTROL_LINE_STATE` komutu `DTR=1, RTS=1` (`0x0003`) yerine **`DTR=0, RTS=0` (`0x0000`)** olarak değiştirildi; böylece CW modunda QMX+ açıldığında veya USB bağlandığında `Key from USB DTR` / PTT yüzünden telsizin sürekli gönderimde (TX) kilitlenmesi önlendi.
+- **Güçlendirilmiş CAT Bağlantı & CW İptal Güvenliği ([src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - Soğuk açılış CAT bekleme süresi artırıldı (`250 ms` → `400 ms`), CW modunda bağlantı anında açık **`KD0;`** + **`RX;`** güvenlik komutu eklendi, `KS` yalnızca CW modunda gönderilir hale getirildi ve `ESC` CW iptaline **`KY0;`** + **`KD0;`** + **`RX;`** sırası eklendi.
+
+---
+
 ## [v1.3.1] - 2026-12-18
 ### Eklendi & İyileştirildi (5 Kanallı Hann Goertzel CW DSP, Zero-Beat İbresi & Mors Kopya Sayfaları)
 - **Geliştirilmiş CW Çözücü DSP ([src/cw_engine.cpp](src/cw_engine.cpp)):**

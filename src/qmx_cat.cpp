@@ -304,6 +304,8 @@ bool qmx_cat_send_cw_text(const char* text) {
 bool qmx_cat_abort_cw() {
     qmx_cat_send("KY0;");
     vTaskDelay(pdMS_TO_TICKS(5));
+    qmx_cat_send("KD0;");
+    vTaskDelay(pdMS_TO_TICKS(5));
     bool ok = qmx_cat_send("RX;");
     g_app.radio_tx = false;
     return ok;
@@ -402,7 +404,8 @@ void qmx_cat_poll() {
     bool connected = qmx_usb_is_cat_ready();
     if (connected && !s_was_connected) {
         s_was_connected = true;
-        vTaskDelay(pdMS_TO_TICKS(250));
+        vTaskDelay(pdMS_TO_TICKS(400));
+        g_app.radio_tx = false;
         app_state_lock();
         OpMode mode     = g_app.cfg.mode;
         uint8_t band    = g_app.cfg.band_idx;
@@ -412,10 +415,18 @@ void qmx_cat_poll() {
         uint32_t freq = preset_freq_for_mode(band, mode);
         qmx_cat_set_mode(mode);
         vTaskDelay(pdMS_TO_TICKS(30));
+        if (mode == OpMode::CW) {
+            qmx_cat_send("KD0;");
+            vTaskDelay(pdMS_TO_TICKS(15));
+        }
+        qmx_cat_send("RX;");
+        vTaskDelay(pdMS_TO_TICKS(20));
         qmx_cat_set_freq(freq);
         vTaskDelay(pdMS_TO_TICKS(30));
-        qmx_cat_set_cw_wpm(wpm);
-        vTaskDelay(pdMS_TO_TICKS(30));
+        if (mode == OpMode::CW) {
+            qmx_cat_set_cw_wpm(wpm);
+            vTaskDelay(pdMS_TO_TICKS(30));
+        }
         qmx_cat_sync_time_from_qmx();
         s_last_vfo_ms   = millis();
         s_last_meter_ms = millis();

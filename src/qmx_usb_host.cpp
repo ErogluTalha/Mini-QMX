@@ -392,8 +392,10 @@ static void open_qmx_device(uint8_t dev_addr) {
             uint8_t line_coding[7] = { 0x80, 0x25, 0x00, 0x00, 0x00, 0x00, 0x08 };
             uint16_t ctrl_idx = (s_usb.cdc_ctrl_intf >= 0) ? (uint16_t)s_usb.cdc_ctrl_intf : 0;
             send_ctrl_req(0x21, 0x20, 0, ctrl_idx, line_coding, sizeof(line_coding));
-            // CDC SET_CONTROL_LINE_STATE: DTR=1, RTS=1
-            send_ctrl_req(0x21, 0x22, 0x0003, ctrl_idx, nullptr, 0);
+            // CDC SET_CONTROL_LINE_STATE: DTR=0, RTS=0
+            // CRITICAL for QMX+: asserting DTR/RTS (0x0003) triggers "Key from USB DTR" / PTT
+            // and locks QMX+ into continuous TX when powered on or connected in CW mode!
+            send_ctrl_req(0x21, 0x22, 0x0000, ctrl_idx, nullptr, 0);
 
             if (!s_usb.cdc_rx_xfer) {
                 usb_host_transfer_alloc(kCdcRxBufSize, 0, &s_usb.cdc_rx_xfer);
