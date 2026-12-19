@@ -1,5 +1,6 @@
 #include "qmx_cat.h"
 #include "qmx_usb_host.h"
+#include "ssb_tx_engine.h"
 #include "time_sync.h"
 #include "storage.h"
 
@@ -238,6 +239,30 @@ bool qmx_cat_query_af_gain() {
     return qmx_cat_send("AG;");
 }
 
+bool qmx_cat_set_ssb_tx_source(uint8_t src) {
+    char cmd[8];
+    snprintf(cmd, sizeof(cmd), "SS%u;", (unsigned)(src <= 2 ? src : 0));
+    return qmx_cat_send(cmd);
+}
+
+bool qmx_cat_ssb_ptt(bool on) {
+    if (on) {
+        g_app.swr_tripped = false;
+        g_app.swr_x100    = 0;
+        qmx_cat_set_ssb_tx_source(0); // USB Audio source
+        vTaskDelay(pdMS_TO_TICKS(20));
+        bool ok = qmx_cat_send("TX;");
+        if (ok) g_app.radio_tx = true;
+        return ok;
+    } else {
+        bool ok = qmx_cat_send("RX;");
+        g_app.radio_tx = false;
+        vTaskDelay(pdMS_TO_TICKS(20));
+        qmx_cat_set_ssb_tx_source(2); // Restore external mic source
+        return ok;
+    }
+}
+
 bool qmx_cat_set_mode(OpMode mode) {
     // QMX+ CAT MD: 6 = DIGI (FT8/FT4/WSPR), 3 = CW, 2 = USB, 1 = LSB
     const char* cmd = (mode == OpMode::CW)  ? "MD3;" :
@@ -271,6 +296,8 @@ bool qmx_cat_check_swr_guard() {
         g_app.wspr_tx_enabled = false;
         if (g_app.cfg.mode == OpMode::CW) {
             qmx_cat_abort_cw();
+        } else if (g_app.cfg.mode == OpMode::SSB) {
+            ssb_tx_engine_stop();
         } else {
             qmx_cat_tone_off_and_rx();
         }

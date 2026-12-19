@@ -89,6 +89,7 @@ struct StationConfig {
     uint8_t  cw_view;         // CW screen view: 0=Decode, 1=Zero-Beat, 2..4=Morse Cheat Sheets 1..3
     uint8_t  ssb_step_idx;    // SSB tuning step index (0=100Hz..4=10kHz, default 2=1kHz)
     uint8_t  ssb_lpf_mode;    // Local RX audio LPF (0=1.8k, 1=2.4k, 2=2.8k)
+    uint8_t  ssb_mic_gain;    // Cardputer ES8311 mic gain % (25..200, default 100)
     uint8_t  wf_gain;         // Waterfall gain offset (0..60, default 25)
     uint8_t  wf_palette;      // 0=Classic(WSJT-X), 1=Mono, 2=Green, 3=Rainbow
     uint8_t  wf_contrast;     // 0=Normal, 1=Sharp (default), 2=Ultra
@@ -127,6 +128,10 @@ struct AppState {
     volatile bool     ssb_usb;          // true=USB (MD2;), false=LSB (MD1;)
     volatile int16_t  qmx_af_gain;      // QMX+ AF gain reading from AG;
     volatile bool     qmx_af_valid;
+    volatile bool     uac_out_ready;    // True when QMX+ UAC 1.0 AudioStreaming OUT ep found
+    volatile bool     ssb_tx_active;    // Active Cardputer Mic -> QMX+ SSB voice TX
+    volatile float    ssb_mic_vu;       // Live processed mic level (0.0 .. 1.0)
+    uint32_t          ssb_tx_start_ms;  // millis() when SSB TX started (180s watchdog)
     volatile uint16_t swr_x100;         // QMX+ TX SWR in hundredths from SW; (121=1.21)
     volatile bool     swr_tripped;      // Set true if SWR guard aborted TX
 

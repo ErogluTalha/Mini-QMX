@@ -97,6 +97,7 @@ static void rx_audio_mon_task(void* arg) {
                      !g_app.radio_tx &&
                      !g_app.ft8_tx_active &&
                      !g_app.wspr_tx_active &&
+                     !g_app.ssb_tx_active &&
                      !g_app.cw_practice_active;
 
         if (!allow) {
@@ -280,7 +281,7 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
 
     // Disable waterfall FFT & decoder feeds while transmitting so TX leakage never scrolls or corrupts AGC/floor
     static bool s_was_tx = false;
-    const bool is_tx = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active);
+    const bool is_tx = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active || g_app.ssb_tx_active);
     if (is_tx) {
         if (!s_was_tx) {
             s_was_tx     = true;
@@ -325,7 +326,7 @@ void audio_dsp_on_usb_audio(const float* samples, size_t count, uint32_t sample_
 
         // Push 12 kHz sample to RX Audio Monitor ring with smooth Digital AGC (+72 dB max)
         // Handles QMX+ 24-bit no-antenna floor (~-79 dBFS = 0.00011) up to strong S9+ signals!
-        if (g_app.cfg.rx_audio_mon && !g_app.radio_tx && !g_app.cw_practice_active) {
+        if (g_app.cfg.rx_audio_mon && !g_app.radio_tx && !g_app.ssb_tx_active && !g_app.cw_practice_active) {
             float mon_in = (g_app.cfg.mode == OpMode::SSB) ? s_ssb_lpf.process(y48) : y48;
             float ay = fabsf(mon_in);
             // Fast attack (~2 ms), slow release (~250 ms) @ 12 kHz

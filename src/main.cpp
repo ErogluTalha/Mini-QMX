@@ -14,6 +14,7 @@
 #include "cw_engine.h"
 #include "ft8_engine.h"
 #include "wspr_engine.h"
+#include "ssb_tx_engine.h"
 #include "ui_display.h"
 
 AppState g_app = {};
@@ -63,6 +64,11 @@ static void apply_band_and_mode(bool send_cat) {
     if (mode != OpMode::WSPR) {
         wspr_engine_stop_tx();
     }
+    if (mode != OpMode::SSB) {
+        ssb_tx_engine_stop();
+    } else {
+        ssb_tx_engine_stop();
+    }
     if (mode == OpMode::CW) {
         cw_engine_reset();
     } else {
@@ -97,7 +103,7 @@ static void cycle_mode() {
                       (m == OpMode::FT4)  ? "Mode: FT4 (7.5s DIGI)" :
                       (m == OpMode::CW)   ? "Mode: CW (Morse)" :
                       (m == OpMode::WSPR) ? "Mode: WSPR-2 Beacon" :
-                                            "Mode: SSB (RX Only)";
+                                            "Mode: SSB (Mic PTT)";
     app_set_toast(msg, 1800);
 }
 
@@ -726,8 +732,12 @@ static void handle_keyboard() {
     if (is_esc) {
         if (g_app.ft8_tx_enabled || g_app.ft8_tx_active ||
             g_app.wspr_tx_enabled || g_app.wspr_tx_active ||
+            g_app.ssb_tx_active ||
             g_app.radio_tx || g_app.cw_practice_active) {
-            if (g_app.cw_practice_active) {
+            if (g_app.ssb_tx_active) {
+                ssb_tx_engine_stop();
+                app_set_toast("SSB TX Stopped", 1500);
+            } else if (g_app.cw_practice_active) {
                 cw_engine_stop_practice();
                 app_set_toast("CW Practice Stopped", 1500);
             } else if (g_app.wspr_tx_enabled || g_app.wspr_tx_active) {
@@ -926,9 +936,41 @@ static void handle_keyboard() {
         return;
     }
 
-    // --- SSB RX-Only Mode Keybindings ---
+    // --- SSB Mode Keybindings (Toggle PTT via SPACE, live Mic Gain via [/]) ---
     if (g_app.cfg.mode == OpMode::SSB) {
         char c = (char)tolower((unsigned char)first_ch);
+        if (c == ' ') {
+            ssb_tx_engine_toggle();
+            g_app.ui_dirty = true;
+            return;
+        }
+        if (c == '[') {
+            uint8_t ng = (g_app.cfg.ssb_mic_gain >= SSB_MIC_GAIN_MIN + 10)
+                             ? (uint8_t)(g_app.cfg.ssb_mic_gain - 10)
+                             : SSB_MIC_GAIN_MIN;
+            g_app.cfg.ssb_mic_gain = ng;
+            storage_request_save_config();
+            char mt[24];
+            snprintf(mt, sizeof(mt), "Mic Gain: %u%%", (unsigned)ng);
+            app_set_toast(mt, 1400);
+            g_app.ui_dirty = true;
+            return;
+        }
+        if (c == ']') {
+            uint8_t ng = (g_app.cfg.ssb_mic_gain + 10 <= SSB_MIC_GAIN_MAX)
+                             ? (uint8_t)(g_app.cfg.ssb_mic_gain + 10)
+                             : SSB_MIC_GAIN_MAX;
+            g_app.cfg.ssb_mic_gain = ng;
+            storage_request_save_config();
+            char mt[24];
+            snprintf(mt, sizeof(mt), "Mic Gain: %u%%", (unsigned)ng);
+            app_set_toast(mt, 1400);
+            g_app.ui_dirty = true;
+            return;
+        }
+        // Ignore retuning/band/sideband keys while actively transmitting!
+        if (g_app.ssb_tx_active) return;
+
         if (handle_shared_key(c)) return;
         static const char* kStepLbls[5] = { "100Hz", "500Hz", "1kHz", "5kHz", "10kHz" };
         static const char* kLpfLbls[3]  = { "1.8 kHz", "2.4 kHz", "2.8 kHz" };
@@ -1108,9 +1150,12 @@ static void cat_poll_task(void* arg) {
 
 void setup() {
     auto cfg = M5.config();
-    cfg.internal_spk = true;  // ES8311 speaker / 3.5mm jack for offline CW Morse practice
-    cfg.internal_mic = false;
+    cfg.internal_spk = true;  // ES8311 speaker / 3.5mm jack for RX monitor & CW practice
+    cfg.internal_mic = true;  // Enable ES8311 mic config for Cardputer-Adv SSB PTT
     M5Cardputer.begin(cfg, true); // Cardputer-Adv TCA8418 I2C keyboard
+    // ES8311 is half-duplex: keep Speaker active by default until SSB PTT is toggled ON
+    M5Cardputer.Mic.end();
+    M5Cardputer.Speaker.begin();
 
     g_app.mutex            = xSemaphoreCreateMutex();
     g_app.log_del_confirm  = -1;
@@ -1136,7 +1181,7 @@ void setup() {
     M5Cardputer.Display.drawString(APP_NAME, SCREEN_W / 2, 36);
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(COL_TEXT, COL_BG);
-    M5Cardputer.Display.drawString("SSB-RX BETA  v" APP_VERSION, SCREEN_W / 2, 62);
+    M5Cardputer.Display.drawString("SSB TX/RX BETA  v" APP_VERSION, SCREEN_W / 2, 62);
 
     // Play the user's callsign in Morse code FIRST, completely isolated from USB Host & CAT init
     cw_engine_play_splash_callsign(g_app.cfg.callsign);
@@ -1159,6 +1204,7 @@ void setup() {
     cw_engine_init();
     bool ft8_ok  = ft8_engine_init();
     wspr_engine_init();
+    ssb_tx_engine_init();
 
     xTaskCreatePinnedToCore(cat_poll_task, "qmx_cat", 3072, nullptr, 1, nullptr, 1);
 

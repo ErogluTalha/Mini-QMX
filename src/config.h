@@ -6,7 +6,7 @@
 // M5Stack Cardputer-Adv Hardware Configuration
 // ============================================================================
 #define APP_NAME            "Mini-QMX-ADV"
-#define APP_VERSION         "1.3.1.3-ssb-rx-beta"
+#define APP_VERSION         "1.3.1.3-ssb-tx-beta"
 
 // Display (ST7789V2 1.14" IPS)
 #define SCREEN_W            240
@@ -127,6 +127,12 @@ static constexpr size_t kDefaultBandIdx = 5; // 20m
 // SSB RX-Only tuning steps and local Cardputer audio LPF cutoffs
 static constexpr uint32_t kSsbStepsHz[5] = { 100UL, 500UL, 1000UL, 5000UL, 10000UL };
 static constexpr uint16_t kSsbLpfHz[3]   = { 1800U, 2400U, 2800U };
+
+// SSB Mic TX safety & gain bounds
+#define SSB_TX_TIMEOUT_MS   180000UL // 180 s auto-RX watchdog
+#define SSB_MIC_GAIN_MIN    25
+#define SSB_MIC_GAIN_MAX    200
+#define SSB_MIC_GAIN_DEF    100
 
 // RGB565 UI Color Palette (Ham Radio Dark Theme)
 #define COL_BG          0x0000  // Pure black

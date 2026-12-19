@@ -61,7 +61,12 @@ def copy_m5launcher_bin(source, target, env):
 
     # Beta safety guard: NEVER touch release/latest/, release/Mini-QMX-ADV.bin, or release/v*/
     if "beta" in version.lower():
-        beta_name = "ssb-rx-beta" if "ssb-rx-beta" in version.lower() else f"beta-{version}"
+        if "ssb-tx-beta" in version.lower():
+            beta_name = "ssb-tx-beta"
+        elif "ssb-rx-beta" in version.lower():
+            beta_name = "ssb-rx-beta"
+        else:
+            beta_name = f"beta-{version}"
         beta_dir = os.path.join(release_root, beta_name)
         os.makedirs(beta_dir, exist_ok=True)
         beta_bin = os.path.join(beta_dir, f"Mini-QMX-ADV_{beta_name}.bin")

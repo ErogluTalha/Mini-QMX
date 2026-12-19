@@ -289,7 +289,7 @@ static void draw_top_bar() {
     usb_ok   = g_app.usb_connected;
     cat_ok   = g_app.cat_ready;
     uac_ok   = g_app.uac_streaming;
-    tx_now   = g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active;
+    tx_now   = g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active || g_app.ssb_tx_active;
     prac_now = g_app.cw_practice_active;
     t_sync   = g_app.time_synced;
     t_qmx    = g_app.time_from_qmx;
@@ -394,7 +394,7 @@ static void draw_top_bar() {
 static void draw_waterfall() {
     if (!s_wf_pixels) return;
 
-    const bool tx_now = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active);
+    const bool tx_now = (g_app.radio_tx || g_app.ft8_tx_active || g_app.wspr_tx_active || g_app.ssb_tx_active);
     if (tx_now) {
         // Drain any leftover rows without scrolling and show clean TX-disabled waterfall pane
         uint8_t dummy[SCREEN_W];
@@ -405,6 +405,60 @@ static void draw_waterfall() {
         s_wf_spr.drawFastHLine(0, UI_WF_H - 1, SCREEN_W, COL_BORDER);
 
         OpMode mode = g_app.cfg.mode;
+        if (mode == OpMode::SSB) {
+            static float s_vu_peak = 0.0f;
+            float vu = g_app.ssb_mic_vu;
+            if (vu < 0.0f) vu = 0.0f;
+            if (vu > 1.0f) vu = 1.0f;
+            if (vu > s_vu_peak) s_vu_peak = vu;
+            else { s_vu_peak -= 0.025f; if (s_vu_peak < vu) s_vu_peak = vu; }
+
+            uint32_t el_s = g_app.ssb_tx_active ? ((millis() - g_app.ssb_tx_start_ms) / 1000UL) : 0UL;
+            uint16_t swr  = g_app.swr_x100;
+            char hdr[42];
+            if (swr >= 100) {
+                snprintf(hdr, sizeof(hdr), "SSB MIC TX %02lu:%02lu/03:00 SW%u.%u",
+                         (unsigned long)(el_s / 60UL), (unsigned long)(el_s % 60UL),
+                         (unsigned)(swr / 100), (unsigned)((swr % 100) / 10));
+            } else {
+                snprintf(hdr, sizeof(hdr), "SSB MIC TX  %02lu:%02lu / 03:00",
+                         (unsigned long)(el_s / 60UL), (unsigned long)(el_s % 60UL));
+            }
+            s_wf_spr.setTextSize(1);
+            s_wf_spr.setTextDatum(MC_DATUM);
+            s_wf_spr.setTextColor(COL_RED, 0x1000);
+            s_wf_spr.drawString(hdr, SCREEN_W / 2, 10);
+
+            // Live Mic VU Meter bar (24 segments) + white peak marker
+            const int vx = 12, vy = 20, vw = 172, vh = 13;
+            s_wf_spr.fillRect(vx, vy, vw, vh, 0x0800);
+            s_wf_spr.drawRect(vx, vy, vw, vh, 0x6000);
+            const int segs = 24;
+            int lit = (int)(vu * (float)segs + 0.5f);
+            if (lit > segs) lit = segs;
+            int sw = (vw - 4) / segs;
+            for (int i = 0; i < segs; ++i) {
+                uint16_t on_c  = (i >= 18) ? COL_RED : ((i >= 12) ? COL_YELLOW : COL_GREEN);
+                uint16_t off_c = (i >= 18) ? 0x2800  : 0x1880;
+                s_wf_spr.fillRect(vx + 2 + i * sw, vy + 2, sw - 2, vh - 4, (i < lit) ? on_c : off_c);
+            }
+            int pkx = vx + 2 + (int)(s_vu_peak * (float)(vw - 6));
+            s_wf_spr.fillRect(pkx, vy + 1, 2, vh - 2, TFT_WHITE);
+
+            char mt[12];
+            snprintf(mt, sizeof(mt), "%3u%%", (unsigned)g_app.cfg.ssb_mic_gain);
+            s_wf_spr.setTextDatum(TL_DATUM);
+            s_wf_spr.setTextColor(COL_YELLOW, 0x1000);
+            s_wf_spr.drawString(mt, vx + vw + 5, vy + 3);
+
+            s_wf_spr.setTextDatum(MC_DATUM);
+            s_wf_spr.setTextColor(COL_ORANGE, 0x1000);
+            s_wf_spr.drawString("MIC: [ / ] Gain   [SPC/ESC] Stop", SCREEN_W / 2, 40);
+            s_wf_spr.setTextDatum(TL_DATUM);
+            s_wf_spr.pushSprite(0, UI_WF_Y);
+            return;
+        }
+
         if (is_ftx_mode(mode) || mode == OpMode::WSPR) {
             uint16_t hz = (mode == OpMode::WSPR) ? g_app.cfg.wspr_tx_hz : g_app.cfg.ft8_tx_hz;
             int tx_x = ft8_hz_to_x((float)hz);
@@ -992,11 +1046,16 @@ static void draw_decoder_ssb() {
     s_dec_spr.setTextColor(COL_DIM, 0x0021);
     s_dec_spr.drawString("MHz", 115, 11);
 
-    // RX ONLY green badge
-    s_dec_spr.fillRoundRect(142, 4, 50, 12, 2, 0x0260);
+    // TX MIC / SSB RX / RX ONLY badge
+    bool tx_mic = g_app.ssb_tx_active;
+    bool tx_rdy = g_app.uac_out_ready;
+    uint16_t b_bg = tx_mic ? COL_RED : (tx_rdy ? 0x0320 : 0x0260);
+    uint16_t b_fg = tx_mic ? TFT_WHITE : COL_GREEN;
+    const char* b_txt = tx_mic ? "TX MIC" : (tx_rdy ? "SSB RX" : "RX ONLY");
+    s_dec_spr.fillRoundRect(142, 4, 50, 12, 2, b_bg);
     s_dec_spr.setTextDatum(MC_DATUM);
-    s_dec_spr.setTextColor(COL_GREEN, 0x0260);
-    s_dec_spr.drawString("RX ONLY", 167, 10);
+    s_dec_spr.setTextColor(b_fg, b_bg);
+    s_dec_spr.drawString(b_txt, 167, 10);
 
     // Step badge
     static const char* kStepShort[5] = { "100H", "500H", "1kHz", "5kHz", "10kH" };
@@ -1004,19 +1063,13 @@ static void draw_decoder_ssb() {
     s_dec_spr.setTextColor(COL_YELLOW, 0x2124);
     s_dec_spr.drawString(kStepShort[sidx], 216, 10);
 
-    // Row 2: Band, Local LPF, QMX+ AF Gain, Speaker status
+    // Row 2: Band, Local LPF, Mic Gain, Speaker status
     static const char* kLpfShort[3] = { "1.8k", "2.4k", "2.8k" };
-    char af_str[10];
-    if (cat_ok && af_ok) {
-        snprintf(af_str, sizeof(af_str), "AF:%d", (int)af_gain);
-    } else {
-        strcpy(af_str, "AF:--");
-    }
     char mid_line[42];
-    snprintf(mid_line, sizeof(mid_line), "%-4s FLT:%s  %-6s  SPK:%s",
+    snprintf(mid_line, sizeof(mid_line), "%-3s FLT:%s MIC:%3u%% SPK:%s",
              kBandPresets[band_idx].name,
              kLpfShort[lpf_i],
-             af_str,
+             (unsigned)g_app.cfg.ssb_mic_gain,
              spk_on ? "ON" : "OFF");
     s_dec_spr.setTextDatum(TL_DATUM);
     s_dec_spr.setTextColor(COL_TEXT, 0x0021);
@@ -1130,12 +1183,18 @@ static void draw_bottom_bar() {
             s_bar_spr.drawString("2/2 B:Bnd G:GPS V:Aud L:Log W:WF", 3, 4);
         }
     } else if (g_app.cfg.mode == OpMode::SSB) {
-        uint8_t page = (uint8_t)((now / 3000UL) % 2UL);
-        s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-        if (page == 0) {
-            s_bar_spr.drawString("1/2 ,//:Tune ;/.:Step S:SB F:Flt", 3, 4);
+        if (g_app.ssb_tx_active) {
+            s_bar_spr.fillRect(0, 1, SCREEN_W, 15, 0x6000);
+            s_bar_spr.setTextColor(TFT_WHITE, 0x6000);
+            s_bar_spr.drawString("TX ACTIVE [SPC/ESC]:STOP [/]:MIC", 3, 4);
         } else {
-            s_bar_spr.drawString("2/2 B:Bnd V:Aud G:GPS W:WF M:Menu", 3, 4);
+            uint8_t page = (uint8_t)((now / 3000UL) % 2UL);
+            s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
+            if (page == 0) {
+                s_bar_spr.drawString("1/2 SPC:PTT ,//:Tn ;/.:Stp S:SB", 3, 4);
+            } else {
+                s_bar_spr.drawString("2/2 F:Flt [/]:Mic B:Bn V:Au G:GP", 3, 4);
+            }
         }
     } else {
         if (g_app.cw_practice_active) {
@@ -1494,9 +1553,11 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         snprintf(l3, sizeof(l3), "CDC:%s I:%d/%d EP:%02X/%02X E:%ld",
                  dg.cat_ready ? "OK" : "--", (int)dg.cdc_ctrl_intf, (int)dg.cdc_data_intf,
                  (unsigned)dg.cdc_in_ep, (unsigned)dg.cdc_out_ep, (long)dg.cdc_claim_err);
-        snprintf(l4, sizeof(l4), "UAC:%s I:%d A:%d EP:%02X M:%u",
-                 dg.uac_streaming ? "OK" : "--", (int)dg.uac_intf, (int)dg.uac_alt,
-                 (unsigned)dg.uac_in_ep, (unsigned)dg.uac_in_mps);
+        snprintf(l4, sizeof(l4), "UAC:%s/%s I:%d A:%d E:%02X/%02X",
+                 dg.uac_streaming ? "IN" : "--",
+                 dg.uac_out_ready ? "OT" : "--",
+                 (int)dg.uac_intf, (int)dg.uac_alt,
+                 (unsigned)dg.uac_in_ep, (unsigned)dg.uac_out_ep);
         snprintf(l5, sizeof(l5), "Aud:%luHz %ub %uch Pk:%lu/%lu",
                  (unsigned long)dg.uac_samplerate, (unsigned)dg.uac_bitres,
                  (unsigned)dg.uac_channels, (unsigned long)dg.uac_pkts_ok,
@@ -1535,7 +1596,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawString("CW : Fn+ C:Vw T:ZB R:Rec S:Sq", ox + 6, oy + 67);
         d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 77);
         d.setTextColor(COL_GREEN, 0x0861);
-        d.drawString("SSB: ,//:Tn ;/.:Stp S:SB F:Flt", ox + 6, oy + 87);
+        d.drawString("SSB: SPC:PTT [/]:Mic S:SB F:Flt", ox + 6, oy + 87);
     }
 }
 
