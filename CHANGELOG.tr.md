@@ -10,6 +10,15 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.1.2] - 2026-12-19
+### Düzeltildi (Açılış Mors Ekranı USB Host / CAT Başlatmasından Ayrıldı)
+- **Açılış Mors Ekranı USB Host & CAT Öncesine Alındı ([src/main.cpp](src/main.cpp)):**
+  - `cw_engine_play_splash_callsign()` çağrısı `qmx_usb_host_init()` ve `cat_poll_task` başlatılmadan tamamen **önce** çalışacak şekilde taşındı ve açılış sonrası klavye durumu temizlendi; böylece açılış Mors introsu çalarken USB Host/CAT bağlantısı kurulmaz ve hiçbir CW komutu gönderilmez.
+- **İlk CW CAT Bağlantı Sırası Sadeleştirildi ([src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - İlk bağlantı komut aralıkları artırıldı (`40 ms`) ve bağlantıda yalnızca temiz `RX;` gönderimi bırakıldı (`KD0;` sadece `ESC` ile CW iptalinde tutuluyor).
+
+---
+
 ## [v1.3.1.1] - 2026-12-19
 ### Düzeltildi (CW Modunda QMX+ Açılışında Gönderimde Takılı Kalma)
 - **USB CDC Bağlantısında DTR/RTS Kapatıldı ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**

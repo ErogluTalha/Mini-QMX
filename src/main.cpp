@@ -1002,10 +1002,22 @@ void setup() {
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(COL_TEXT, COL_BG);
     M5Cardputer.Display.drawString("FT8 | FT4 | CW | WSPR  v" APP_VERSION, SCREEN_W / 2, 62);
-    M5Cardputer.Display.setTextColor(COL_GREEN, COL_BG);
-    M5Cardputer.Display.drawString("Init DSP, FTx, WSPR & USB Host...", SCREEN_W / 2, 86);
 
-    // Initialize USB Host & CAT FIRST so USB DMA buffers get clean contiguous internal RAM!
+    // Play the user's callsign in Morse code FIRST, completely isolated from USB Host & CAT init
+    cw_engine_play_splash_callsign(g_app.cfg.callsign);
+
+    // Flush any splash-skip key state so it never leaks into the main screen / CW input
+    M5Cardputer.update();
+    delay(40);
+    M5Cardputer.update();
+
+    M5Cardputer.Display.fillRect(0, 74, SCREEN_W, 56, COL_BG);
+    M5Cardputer.Display.setTextDatum(MC_DATUM);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(COL_GREEN, COL_BG);
+    M5Cardputer.Display.drawString("Init USB Host, DSP & Engines...", SCREEN_W / 2, 86);
+
+    // Initialize USB Host & CAT FIRST among engines so USB DMA buffers get clean contiguous internal RAM!
     qmx_cat_init();
     bool usb_ok  = qmx_usb_host_init(audio_dsp_on_usb_audio, qmx_cat_on_rx_bytes);
     bool dsp_ok  = audio_dsp_init();
@@ -1022,9 +1034,6 @@ void setup() {
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(COL_DIM, COL_BG);
     M5Cardputer.Display.drawString(heap_info, SCREEN_W / 2, 122);
-
-    // Play the user's callsign in Morse code on the splash screen before entering the app
-    cw_engine_play_splash_callsign(g_app.cfg.callsign);
     M5Cardputer.Display.fillScreen(COL_BG);
 
     if (!ft8_ok) {

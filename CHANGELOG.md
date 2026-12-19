@@ -10,6 +10,15 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 
 ---
 
+## [v1.3.1.2] - 2026-12-19
+### Fixed (Isolate Startup Morse Splash from USB Host / CAT Initialization)
+- **Splash Runs Before USB Host & CAT ([src/main.cpp](src/main.cpp)):**
+  - Moved `cw_engine_play_splash_callsign()` to run completely **before** `qmx_usb_host_init()` and `cat_poll_task`, and flushed keyboard state after splash so USB Host/CAT never enumerates or sends CW commands while the startup Morse intro is playing.
+- **Simplified Initial CW CAT Connect ([src/qmx_cat.cpp](src/qmx_cat.cpp)):**
+  - Increased initial command spacing (`40 ms`) and kept clean `RX;` unkey on connect (reserving `KD0;` for `ESC` CW abort only).
+
+---
+
 ## [v1.3.1.1] - 2026-12-19
 ### Fixed (QMX+ CW Stuck-TX on Power-On / USB Connect)
 - **De-asserted USB CDC DTR/RTS on Connect ([src/qmx_usb_host.cpp](src/qmx_usb_host.cpp)):**

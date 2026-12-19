@@ -414,18 +414,14 @@ void qmx_cat_poll() {
 
         uint32_t freq = preset_freq_for_mode(band, mode);
         qmx_cat_set_mode(mode);
-        vTaskDelay(pdMS_TO_TICKS(30));
-        if (mode == OpMode::CW) {
-            qmx_cat_send("KD0;");
-            vTaskDelay(pdMS_TO_TICKS(15));
-        }
+        vTaskDelay(pdMS_TO_TICKS(40));
         qmx_cat_send("RX;");
-        vTaskDelay(pdMS_TO_TICKS(20));
-        qmx_cat_set_freq(freq);
         vTaskDelay(pdMS_TO_TICKS(30));
+        qmx_cat_set_freq(freq);
+        vTaskDelay(pdMS_TO_TICKS(40));
         if (mode == OpMode::CW) {
             qmx_cat_set_cw_wpm(wpm);
-            vTaskDelay(pdMS_TO_TICKS(30));
+            vTaskDelay(pdMS_TO_TICKS(40));
         }
         qmx_cat_sync_time_from_qmx();
         s_last_vfo_ms   = millis();
