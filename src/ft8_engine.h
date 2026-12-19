@@ -37,3 +37,6 @@ bool ft8_engine_apply_auto_dt();
 // Cycle CQ modifier: CQ -> CQ DX -> CQ POTA -> CQ SOTA
 void ft8_engine_cycle_cq_modifier();
 const char* ft8_engine_cq_mod_str(uint8_t mod);
+
+// Snap FT8/FT4 TX audio offset to the currently selected decoded station's frequency
+bool ft8_engine_match_selected_tx_hz(uint16_t* out_hz);

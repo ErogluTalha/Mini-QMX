@@ -10,6 +10,24 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 
 ---
 
+## [v1.3.1.3] - 2026-12-19
+### Added & Improved (Zero-Load Ergonomics & Field UX Pack)
+- **Debounced (Lazy) NVS Flash Saving ([src/storage.h](src/storage.h), [src/storage.cpp](src/storage.cpp), [src/main.cpp](src/main.cpp)):**
+  - Rapid adjustments (`, / /`, `- / =`, `Fn+; / .`, `Fn+, / /`, palette/contrast/filter/squelch/RX Audio toggles) mark settings dirty and flush once after 2 s idle instead of writing all 26 NVS keys on every keypress (also flushed immediately on menu `Esc`). Eliminates micro-stutters and reduces SPI flash wear.
+- **Menu & List Navigation Polish ([src/main.cpp](src/main.cpp), [src/ui_display.h](src/ui_display.h), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - Added top↔bottom wrap-around for `;` / `.` across `MENU`, `SELECT_BAND`, `CW_MACROS`, and `VIEW_LOG`.
+  - Added direct **`1–4`** tab jumping inside `MENU` (**`GEN | FTx | CW | STA`**).
+- **CW Field Speed Shortcuts ([src/cw_engine.h](src/cw_engine.h), [src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - **`Fn+T` (Zero-Beat Auto-Tune):** When locked onto a CW signal, nudges QMX+ VFO via `FA;` by the measured error to center the signal in one keypress.
+  - **`Fn+R` (Recall Last CW TX):** Restores the last transmitted CW message into the **`TX(WPM)>`** prompt without auto-sending (edit if needed, then press `Enter`).
+  - **`Fn+S`:** Quick **`CW Squelch`** toggle (`Normal / Strict / Sensitive`) without opening the menu.
+- **FT8/FT4 Capture-Start DT Accuracy Fix & `K` Match Shortcut ([src/ft8_engine.h](src/ft8_engine.h), [src/ft8_engine.cpp](src/ft8_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - Flushes stale ring-buffer samples on slot boundaries and compensates DT using `s_cap_start_s` (actual elapsed start time of the first audio block), preventing false `-0.8..-1.0s` DT offsets after busy decodes or mid-slot GPS syncs.
+  - Added **`K`** shortcut to snap FT8/FT4 TX audio offset to the currently selected decoded station's frequency (`TX -> xxxx Hz (Match)`).
+- **Help & Keybar Updates ([src/ui_display.cpp](src/ui_display.cpp)):** Added the new shortcuts to `HELP` and rotating bottom keybar pages while keeping the 4-region main layout completely unchanged.
+
+---
+
 ## [v1.3.1.2] - 2026-12-19
 > **On-Air Hardware Verification (`19.12.2026`):** Field-tested on real **QMX+ & Cardputer-Adv** hardware — verified stable and promoted to recommended `Tested / Stable` release.
 

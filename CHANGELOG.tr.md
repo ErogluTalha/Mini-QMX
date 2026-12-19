@@ -10,6 +10,24 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 
 ---
 
+## [v1.3.1.3] - 2026-12-19
+### Eklendi & İyileştirildi (Sıfır Ek Yük Ergonomi & Kullanım Kolaylığı Paketi)
+- **Gecikmeli (Debounced) NVS Flash Kaydı ([src/storage.h](src/storage.h), [src/storage.cpp](src/storage.cpp), [src/main.cpp](src/main.cpp)):**
+  - Hızlı ayar tuşlamalarında (`, / /`, `- / =`, `Fn+; / .`, `Fn+, / /`, palet/kontrast/filtre/squelch/RX Audio vb.) her basışta 26 NVS anahtarını SPI flash'a yazmak yerine 2 sn bekleyip tek seferde kaydeder; takılmaları önler ve flash ömrünü korur (menü `Esc` ile kapanırken bekleyen ayarlar anında yazılır).
+- **Menü & Liste Gezinme Konforu ([src/main.cpp](src/main.cpp), [src/ui_display.h](src/ui_display.h), [src/ui_display.cpp](src/ui_display.cpp)):**
+  - `MENU`, `SELECT_BAND`, `CW_MACROS` ve `VIEW_LOG` listelerinde `;` / `.` ile baş↔son döngüsel sarma (wrap-around) eklendi.
+  - `MENU` açıkken **`1–4`** tuşlarıyla doğrudan **`GEN | FTx | CW | STA`** sekmesine tek tuşla geçiş eklendi.
+- **CW Saha Hızı Kısayolları ([src/cw_engine.h](src/cw_engine.h), [src/cw_engine.cpp](src/cw_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - **`Fn+T` (Zero-Beat Auto-Tune):** Geçerli CW kilidi varken ölçülen frekans sapmasını `FA;` ile QMX+ VFO'suna uygulayıp sinyali tek tuşla merkeze hizalar.
+  - **`Fn+R` (Son CW Mesajını Geri Yükle):** Gönderilen son CW mesajını otomatik yollamadan **`TX(WPM)>`** satırına geri doldurur (`Enter` ile gönderilir, öncesinde düzenlenebilir).
+  - **`Fn+S`:** Menüye girmeden hızlı **`CW Squelch`** (`Normal / Strict / Sensitive`) geçişi.
+- **FT8/FT4 DT Doğruluk Düzeltmesi & `K` Kısayolu ([src/ft8_engine.h](src/ft8_engine.h), [src/ft8_engine.cpp](src/ft8_engine.cpp), [src/main.cpp](src/main.cpp)):**
+  - Slot başlangıcında ses tamponu temizlenip ilk bloğun slot içi başlangıç zamanı (`s_cap_start_s`) DT hesabına eklenerek geç kayıt kaynaklı sahte `-0.8..-1.0s` DT sapması giderildi.
+  - **`K`** kısayolu ile FT8/FT4 TX ton frekansı tek tuşla seçili istasyonun frekansına eşitlenebilir (`TX -> xxxx Hz (Match)`).
+- **Yardım & Alt Çubuk Güncellemesi ([src/ui_display.cpp](src/ui_display.cpp)):** Ana ekranın 4 bölge düzeni değiştirilmeden yeni kısayollar `HELP` ve dönen alt çubuk sayfalarına eklendi.
+
+---
+
 ## [v1.3.1.2] - 2026-12-19
 > **Saha & Donanım Doğrulaması (`19.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde sahada test edilmiş ve önerilen **`Tested / Stable`** sürüm olarak doğrulanmıştır.
 

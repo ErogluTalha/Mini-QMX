@@ -40,6 +40,8 @@ static ftx_protocol_t    s_target_proto = FTX_PROTOCOL_FT8;
 
 static float             s_frame_buf[kMaxBlockSize];
 static int               s_frame_pos    = 0;
+static float             s_cap_start_s  = 0.0f;
+static bool              s_cap_started  = false;
 
 // Compact 64-entry callsign hash table for ft8_lib non-standard callsigns
 constexpr int kHashTableSize = 64;
@@ -577,7 +579,7 @@ static void run_ftx_decode(uint8_t slot_parity) {
         }
 
         float freq_hz = (s_mon.min_bin + cand->freq_offset + (float)cand->freq_sub / s_mon.wf.freq_osr) / s_mon.symbol_period;
-        float dt_sec  = (cand->time_offset + (float)cand->time_sub / s_mon.wf.time_osr) * s_mon.symbol_period - 0.5f;
+        float dt_sec  = s_cap_start_s + (cand->time_offset + (float)cand->time_sub / s_mon.wf.time_osr) * s_mon.symbol_period - 0.5f;
         int snr_db    = (int)(cand->score * 0.5f - 24.0f);
         if (snr_db < -24) snr_db = -24;
         if (snr_db > +20) snr_db = +20;
@@ -767,12 +769,14 @@ static void ftx_task(void* arg) {
             } else if (s_mon_ready) {
                 monitor_reset(&s_mon);
             }
-            s_ring_tail  = s_ring_head;
-            s_frame_pos  = 0;
-            last_slot    = 0xFFFFFFFFU;
-            prev_elapsed = -1.0f;
-            decoded_this = false;
-            tx_done_this = false;
+            s_ring_tail   = s_ring_head;
+            s_frame_pos   = 0;
+            s_cap_start_s = 0.0f;
+            s_cap_started = false;
+            last_slot     = 0xFFFFFFFFU;
+            prev_elapsed  = -1.0f;
+            decoded_this  = false;
+            tx_done_this  = false;
         }
 
         OpMode cur_mode = g_app.cfg.mode;
@@ -794,10 +798,13 @@ static void ftx_task(void* arg) {
         float    elapsed     = time_sync_slot_elapsed_sec_for(slot_sec);
 
         if (cur_slot != last_slot || (prev_elapsed >= 0.0f && elapsed + 1.0f < prev_elapsed)) {
-            last_slot    = cur_slot;
-            decoded_this = false;
-            tx_done_this = false;
-            s_frame_pos  = 0;
+            last_slot     = cur_slot;
+            decoded_this  = false;
+            tx_done_this  = false;
+            s_ring_tail   = s_ring_head;
+            s_frame_pos   = 0;
+            s_cap_start_s = 0.0f;
+            s_cap_started = false;
             if (s_mon_ready) monitor_reset(&s_mon);
             g_app.ui_dirty = true;
         }
@@ -822,6 +829,14 @@ static void ftx_task(void* arg) {
             if (!decoded_this && !g_app.ft8_tx_active && s_mon_ready && s_mon.wf.num_blocks < max_blocks) {
                 s_frame_buf[s_frame_pos++] = sample;
                 if (s_frame_pos >= block_size) {
+                    if (!s_cap_started) {
+                        s_cap_started = true;
+                        float cur_el = time_sync_slot_elapsed_sec_for(slot_sec);
+                        float block_dur = (float)block_size / (float)kFt8SampleRate;
+                        float st = (cur_el > block_dur) ? (cur_el - block_dur) : 0.0f;
+                        if (st > 3.0f) st = 3.0f;
+                        s_cap_start_s = st;
+                    }
                     monitor_process(&s_mon, s_frame_buf);
                     s_frame_pos = 0;
                 }
@@ -832,7 +847,9 @@ static void ftx_task(void* arg) {
             decoded_this = true;
             run_ftx_decode(slot_parity);
             if (s_mon_ready) monitor_reset(&s_mon);
-            s_frame_pos = 0;
+            s_frame_pos   = 0;
+            s_cap_start_s = 0.0f;
+            s_cap_started = false;
         }
 
         if (!got_data) {
@@ -1150,5 +1167,23 @@ bool ft8_engine_apply_auto_dt() {
     char toast[36];
     snprintf(toast, sizeof(toast), "Auto-DT Sync: %+.2fs", -med);
     app_set_toast(toast, 2500);
+    return true;
+}
+
+bool ft8_engine_match_selected_tx_hz(uint16_t* out_hz) {
+    Ft8DecodedMsg sorted[FT8_MAX_HISTORY];
+    int total = ft8_engine_get_sorted_msgs(sorted, FT8_MAX_HISTORY);
+    int16_t sel_idx = g_app.ft8_selected_idx;
+    if (total <= 0 || sel_idx < 0 || sel_idx >= total) {
+        return false;
+    }
+    uint16_t hz = sorted[sel_idx].freq_hz;
+    if (hz < 250)  hz = 250;
+    if (hz > 2750) hz = 2750;
+    app_state_lock();
+    g_app.cfg.ft8_tx_hz = hz;
+    g_app.ui_dirty      = true;
+    app_state_unlock();
+    if (out_hz) *out_hz = hz;
     return true;
 }

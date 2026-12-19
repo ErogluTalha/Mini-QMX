@@ -16,6 +16,10 @@ static SPIClass    s_sd_spi(FSPI);
 static const char* kNvsNamespace = "qmx_ft8cw";
 static const char* kAdifPath     = "/qmx_log.adi";
 
+// Debounced (lazy) NVS save state — avoids blocking SPI flash writes on rapid key presses
+static bool        s_cfg_dirty    = false;
+static uint32_t    s_cfg_dirty_ms = 0;
+
 // Compact Worked-B4 cache (128 recent callsign+band pairs = ~1.8 KB RAM)
 constexpr int kMaxB4 = 128;
 struct B4Entry {
@@ -209,6 +213,7 @@ void storage_load_config(StationConfig* cfg) {
 }
 
 void storage_save_config(const StationConfig* cfg) {
+    s_cfg_dirty = false;
     if (!s_prefs.begin(kNvsNamespace, false)) return;
     s_prefs.putString("call", cfg->callsign);
     s_prefs.putString("grid", cfg->grid);
@@ -237,6 +242,25 @@ void storage_save_config(const StationConfig* cfg) {
     s_prefs.putBool("rxaud", cfg->rx_audio_mon);
     s_prefs.putBool("abeep", cfg->alert_beep);
     s_prefs.end();
+}
+
+void storage_request_save_config() {
+    s_cfg_dirty    = true;
+    s_cfg_dirty_ms = millis();
+}
+
+void storage_poll_save(const StationConfig* cfg) {
+    if (!s_cfg_dirty || !cfg || g_app.radio_tx) return;
+    if ((millis() - s_cfg_dirty_ms) >= 2000UL) {
+        s_cfg_dirty = false;
+        storage_save_config(cfg);
+    }
+}
+
+void storage_flush_save(const StationConfig* cfg) {
+    if (!s_cfg_dirty || !cfg) return;
+    s_cfg_dirty = false;
+    storage_save_config(cfg);
 }
 
 void storage_mark_worked(const char* call, uint8_t band_idx) {

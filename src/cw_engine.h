@@ -23,6 +23,9 @@ void cw_engine_clear_rx();
 // Send typed CW text via QMX+ CAT KY; command, or play audible Morse via Cardputer-Adv speaker when CAT is absent
 bool cw_engine_send_text(const char* text);
 
+// Recall the most recently sent CW message into out buffer (returns false if none sent yet)
+bool cw_engine_get_last_tx(char* out, size_t len);
+
 // Stop any ongoing speaker Morse practice playback immediately
 void cw_engine_stop_practice();
 bool cw_engine_is_practicing();

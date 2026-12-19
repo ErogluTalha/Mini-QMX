@@ -137,14 +137,14 @@ static void open_qso_stats_overlay() {
 static void cycle_ft8_filter() {
     g_app.cfg.ft8_filter   = (uint8_t)((g_app.cfg.ft8_filter + 1U) % 3U);
     g_app.ft8_selected_idx = 0;
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     static const char* kNames[3] = { "RX Filter: ALL Stations", "RX Filter: CQ Only", "RX Filter: NEW CQ Only" };
     app_set_toast(kNames[g_app.cfg.ft8_filter], 1800);
 }
 
 static void cycle_cw_view() {
     g_app.cfg.cw_view = (uint8_t)((g_app.cfg.cw_view + 1U) % 5U);
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     static const char* kNames[5] = {
         "CW View: Decode",
         "CW View: Zero-Beat",
@@ -157,7 +157,7 @@ static void cycle_cw_view() {
 
 static void cycle_cw_squelch() {
     g_app.cfg.cw_squelch = (uint8_t)((g_app.cfg.cw_squelch + 1U) % 3U);
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     static const char* kNames[3] = {
         "CW Squelch: Normal",
         "CW Squelch: Strict (Anti-QRN)",
@@ -229,20 +229,20 @@ static void toggle_rx_audio() {
     if (!g_app.cfg.rx_audio_mon) {
         audio_dsp_stop_rx_monitor();
     }
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     app_set_toast(g_app.cfg.rx_audio_mon ? "RX Audio: ON (Spk/3.5mm)" : "RX Audio: OFF (Muted)", 1800);
 }
 
 static void cycle_wf_palette() {
     g_app.cfg.wf_palette = (uint8_t)((g_app.cfg.wf_palette + 1U) % 4U);
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     static const char* kNames[4] = { "WF: Classic (WSJT-X)", "WF: Mono (B&W)", "WF: Green (Phosphor)", "WF: Rainbow" };
     app_set_toast(kNames[g_app.cfg.wf_palette], 1800);
 }
 
 static void cycle_wf_contrast() {
     g_app.cfg.wf_contrast = (uint8_t)((g_app.cfg.wf_contrast + 1U) % 3U);
-    storage_save_config(&g_app.cfg);
+    storage_request_save_config();
     static const char* kNames[3] = { "WF Contrast: Normal", "WF Contrast: Sharp", "WF Contrast: Ultra" };
     app_set_toast(kNames[g_app.cfg.wf_contrast], 1800);
 }
@@ -535,8 +535,12 @@ static void handle_keyboard() {
     if (g_app.overlay != UiOverlay::NONE) {
         if (is_esc) {
             bool was_qso_date = (g_app.overlay == UiOverlay::PROMPT_QSO_DATE);
+            bool was_menu     = (g_app.overlay == UiOverlay::MENU);
             g_app.overlay  = UiOverlay::NONE;
             g_app.ui_dirty = true;
+            if (was_menu) {
+                storage_flush_save(&g_app.cfg);
+            }
             if (was_qso_date) {
                 storage_flush_pending_qso(false); // Still log QSO even if date skipped
             }
@@ -609,8 +613,14 @@ static void handle_keyboard() {
             return;
         }
 
-        // Category tab switching inside MENU: , (left) / / or Tab (right)
+        // Category tab switching inside MENU: 1..4 direct jump, , (left), / or Tab (right)
         if (g_app.overlay == UiOverlay::MENU) {
+            if (first_ch >= '1' && first_ch <= '4') {
+                g_app.menu_tab    = (uint8_t)(first_ch - '1');
+                g_app.menu_cursor = 0;
+                g_app.ui_dirty    = true;
+                return;
+            }
             if (first_ch == ',') {
                 g_app.menu_tab    = (uint8_t)((g_app.menu_tab + 3U) & 3U);
                 g_app.menu_cursor = 0;
@@ -625,15 +635,25 @@ static void handle_keyboard() {
             }
         }
 
-        // Scrollable list overlays: MENU, SELECT_BAND, CW_MACROS, VIEW_LOG
-        if (first_ch == ';') {
-            if (g_app.menu_cursor > 0) g_app.menu_cursor--;
-            g_app.log_del_confirm = -1;
-            g_app.ui_dirty = true;
-            return;
-        }
-        if (first_ch == '.') {
-            g_app.menu_cursor++;
+        // Scrollable list overlays with wrap-around: MENU, SELECT_BAND, CW_MACROS, VIEW_LOG
+        if (first_ch == ';' || first_ch == '.') {
+            int max_items = 0;
+            if (g_app.overlay == UiOverlay::MENU)             max_items = ui_menu_tab_item_count(g_app.menu_tab);
+            else if (g_app.overlay == UiOverlay::SELECT_BAND) max_items = (int)kNumBands;
+            else if (g_app.overlay == UiOverlay::CW_MACROS)   max_items = 4;
+            else if (g_app.overlay == UiOverlay::VIEW_LOG)    max_items = ui_log_view_count();
+
+            if (max_items > 0) {
+                if (first_ch == ';') {
+                    g_app.menu_cursor = (g_app.menu_cursor <= 0)
+                                            ? (int8_t)(max_items - 1)
+                                            : (int8_t)(g_app.menu_cursor - 1);
+                } else {
+                    g_app.menu_cursor = (g_app.menu_cursor + 1 >= max_items)
+                                            ? 0
+                                            : (int8_t)(g_app.menu_cursor + 1);
+                }
+            }
             g_app.log_del_confirm = -1;
             g_app.ui_dirty = true;
             return;
@@ -747,13 +767,13 @@ static void handle_keyboard() {
             cycle_wf_palette();
         } else if (c == '-') {
             if (g_app.cfg.wf_gain >= 5) g_app.cfg.wf_gain -= 5;
-            storage_save_config(&g_app.cfg);
+            storage_request_save_config();
             char gt[24];
             snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
             app_set_toast(gt, 1200);
         } else if (c == '=') {
             if (g_app.cfg.wf_gain <= 55) g_app.cfg.wf_gain += 5;
-            storage_save_config(&g_app.cfg);
+            storage_request_save_config();
             char gt[24];
             snprintf(gt, sizeof(gt), "WF Gain: %u", (unsigned)g_app.cfg.wf_gain);
             app_set_toast(gt, 1200);
@@ -792,7 +812,7 @@ static void handle_keyboard() {
                 break;
             case 'e':
                 g_app.cfg.ft8_tx_even = !g_app.cfg.ft8_tx_even;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 app_set_toast(g_app.cfg.ft8_tx_even ? "TX Slot: EVEN" : "TX Slot: ODD", 1800);
                 break;
             case 'q':
@@ -801,13 +821,25 @@ static void handle_keyboard() {
             case 'n':
                 cycle_ft8_filter();
                 break;
+            case 'k': {
+                uint16_t hz = 0;
+                if (ft8_engine_match_selected_tx_hz(&hz)) {
+                    storage_request_save_config();
+                    char mt[28];
+                    snprintf(mt, sizeof(mt), "TX -> %u Hz (Match)", (unsigned)hz);
+                    app_set_toast(mt, 1600);
+                } else {
+                    app_set_toast("No decoded station!", 1500);
+                }
+                break;
+            }
             case 'a':
                 ft8_engine_apply_auto_dt();
                 break;
             case 'f': {
                 uint16_t best_hz = audio_dsp_find_clear_tx_hz(350, 2650);
                 g_app.cfg.ft8_tx_hz = best_hz;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 char ft[28];
                 snprintf(ft, sizeof(ft), "Clear TX -> %u Hz", (unsigned)best_hz);
                 app_set_toast(ft, 1800);
@@ -835,11 +867,11 @@ static void handle_keyboard() {
                 break;
             case ',':
                 if (g_app.cfg.ft8_tx_hz > 250) g_app.cfg.ft8_tx_hz -= 25;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             case '/':
                 if (g_app.cfg.ft8_tx_hz < 2750) g_app.cfg.ft8_tx_hz += 25;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             default:
                 break;
@@ -858,16 +890,16 @@ static void handle_keyboard() {
                 break;
             case 'p':
                 wspr_engine_cycle_power();
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             case 'o':
                 wspr_engine_cycle_hop();
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             case 'f': {
                 uint16_t best = audio_dsp_find_clear_tx_hz(1410, 1590);
                 g_app.cfg.wspr_tx_hz = best;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 char wt[28];
                 snprintf(wt, sizeof(wt), "WSPR Clear -> %u Hz", (unsigned)best);
                 app_set_toast(wt, 1800);
@@ -875,11 +907,11 @@ static void handle_keyboard() {
             }
             case ',':
                 if (g_app.cfg.wspr_tx_hz > 1405) g_app.cfg.wspr_tx_hz -= 10;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             case '/':
                 if (g_app.cfg.wspr_tx_hz < 1595) g_app.cfg.wspr_tx_hz += 10;
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
                 break;
             default:
                 break;
@@ -895,13 +927,49 @@ static void handle_keyboard() {
             cw_engine_send_macro((uint8_t)(c - '1'));
         } else if (c == 'c') {
             cycle_cw_view();
+        } else if (c == 's') {
+            cycle_cw_squelch();
+        } else if (c == 'r') {
+            char last_tx[CW_TX_BUF_LEN];
+            if (cw_engine_get_last_tx(last_tx, sizeof(last_tx))) {
+                app_state_lock();
+                strncpy(g_app.cw_tx_input, last_tx, CW_TX_BUF_LEN - 1);
+                g_app.cw_tx_input[CW_TX_BUF_LEN - 1] = '\0';
+                g_app.cw_tx_len = (uint16_t)strlen(g_app.cw_tx_input);
+                app_state_unlock();
+                app_set_toast("Recalled Last CW TX", 1600);
+            } else {
+                app_set_toast("No previous CW TX", 1500);
+            }
+        } else if (c == 't') {
+            if (!qmx_usb_is_cat_ready()) {
+                app_set_toast("QMX+ not connected!", 1800);
+            } else if (g_app.cw_lock_ms == 0 || (millis() - g_app.cw_lock_ms) > 1800UL) {
+                app_set_toast("No CW Signal Lock", 1600);
+            } else {
+                int err_hz = (int)lroundf(g_app.cw_freq_err_hz);
+                if (err_hz > 80)  err_hz = 80;
+                if (err_hz < -80) err_hz = -80;
+                if (err_hz >= -5 && err_hz <= 5) {
+                    app_set_toast("Already Zero-Beat!", 1500);
+                } else {
+                    int32_t new_hz = (int32_t)g_app.radio_freq_hz + err_hz;
+                    if (new_hz > 100000) {
+                        g_app.radio_freq_hz = (uint32_t)new_hz;
+                        qmx_cat_set_freq(g_app.radio_freq_hz);
+                        char zt[32];
+                        snprintf(zt, sizeof(zt), "Zero-Beat: %+dHz -> LOCK", err_hz);
+                        app_set_toast(zt, 1800);
+                    }
+                }
+            }
         } else if (c == 'q') {
             open_cw_log_overlay();
         } else if (c == ';') {
             if (g_app.cfg.cw_wpm + 2 <= CW_MAX_WPM) {
                 g_app.cfg.cw_wpm += 2;
                 qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
             }
             char wt[28];
             snprintf(wt, sizeof(wt), "CW TX Speed: %u WPM", (unsigned)g_app.cfg.cw_wpm);
@@ -910,7 +978,7 @@ static void handle_keyboard() {
             if (g_app.cfg.cw_wpm >= CW_MIN_WPM + 2) {
                 g_app.cfg.cw_wpm -= 2;
                 qmx_cat_set_cw_wpm(g_app.cfg.cw_wpm);
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
             }
             char wt[28];
             snprintf(wt, sizeof(wt), "CW TX Speed: %u WPM", (unsigned)g_app.cfg.cw_wpm);
@@ -919,7 +987,7 @@ static void handle_keyboard() {
             if (g_app.cfg.cw_pitch_hz >= CW_MIN_PITCH_HZ + 25) {
                 g_app.cfg.cw_pitch_hz -= 25;
                 cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
             }
             char pt[28];
             snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
@@ -928,7 +996,7 @@ static void handle_keyboard() {
             if (g_app.cfg.cw_pitch_hz + 25 <= CW_MAX_PITCH_HZ) {
                 g_app.cfg.cw_pitch_hz += 25;
                 cw_engine_set_pitch(g_app.cfg.cw_pitch_hz);
-                storage_save_config(&g_app.cfg);
+                storage_request_save_config();
             }
             char pt[28];
             snprintf(pt, sizeof(pt), "CW Pitch: %u Hz", (unsigned)g_app.cfg.cw_pitch_hz);
@@ -1049,6 +1117,7 @@ void setup() {
 
 void loop() {
     handle_keyboard();
+    storage_poll_save(&g_app.cfg);
 
     static uint32_t last_frame_ms = 0;
     static uint32_t last_batt_ms  = 0;

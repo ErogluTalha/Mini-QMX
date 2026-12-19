@@ -471,6 +471,21 @@ void cw_engine_clear_rx() {
     app_state_unlock();
 }
 
+static char     s_last_cw_tx[CW_TX_BUF_LEN] = {};
+
+static bool cw_engine_send_text_save(const char* text) {
+    strncpy(s_last_cw_tx, text, sizeof(s_last_cw_tx) - 1);
+    s_last_cw_tx[sizeof(s_last_cw_tx) - 1] = '\0';
+    return true;
+}
+
+bool cw_engine_get_last_tx(char* out, size_t len) {
+    if (!out || len == 0 || s_last_cw_tx[0] == '\0') return false;
+    strncpy(out, s_last_cw_tx, len - 1);
+    out[len - 1] = '\0';
+    return true;
+}
+
 bool cw_engine_send_text(const char* text) {
     if (!text || text[0] == '\0') return false;
 
@@ -480,6 +495,7 @@ bool cw_engine_send_text(const char* text) {
             app_set_toast("QMX+ CAT TX Error!", 2000);
             return false;
         }
+        cw_engine_send_text_save(text);
         app_set_toast("CW TX -> QMX+", 1500);
         return true;
     }
@@ -497,6 +513,7 @@ bool cw_engine_send_text(const char* text) {
     s_prac_abort   = false;
     s_prac_pending = true;
     app_state_unlock();
+    cw_engine_send_text_save(text);
 
     char toast[36];
     snprintf(toast, sizeof(toast), "CW Practice (%uHz %uWPM)",

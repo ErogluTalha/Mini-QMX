@@ -985,7 +985,7 @@ static void draw_bottom_bar() {
                     s_bar_spr.setTextColor(g_app.cfg.ft8_auto_seq ? COL_DIM : COL_ORANGE, COL_BOTBAR);
                 }
             } else if (page == 1) {
-                snprintf(buf, sizeof(buf), "2/3 E:Ev Q:Mod F:ClrTX A:DT ,//:Hz");
+                snprintf(buf, sizeof(buf), "2/3 E:Ev Q:Md F:Cl K:Mt A:DT ,//:Hz");
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             } else {
                 snprintf(buf, sizeof(buf), "3/3 X:Cl B:Bn G:GP V:Au L:Lg W:WF");
@@ -1021,7 +1021,7 @@ static void draw_bottom_bar() {
                 }
             } else if (page == 1) {
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
-                s_bar_spr.drawString("2/3 Fn+;/.:WPM Fn+,//:Ptch Fn+X:Cl", 2, 4);
+                s_bar_spr.drawString("2/3 Fn+ T:ZB R:Rc S:Sq ;/.:WPM", 3, 4);
             } else {
                 s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
                 s_bar_spr.drawString("3/3 Fn+ V:Au L:Lg B:Bn G:GP W:WF", 3, 4);
@@ -1131,7 +1131,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
 
         d.drawFastHLine(ox + 4, oy + 84, ow - 8, COL_BORDER);
         d.setTextColor(COL_DIM, 0x0861);
-        d.drawString("[,//]Tab [;/.]Up/Dn [ENT]Sel", ox + 18, oy + 87);
+        d.drawString("[1-4/,//]Tab [;/.]Up/Dn [ENT]", ox + 12, oy + 87);
     }
     else if (g_app.overlay == UiOverlay::SELECT_BAND) {
         d.setTextColor(COL_CYAN, 0x0861);
@@ -1395,8 +1395,8 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawString("All(CW:Fn+): L:Lg W:WF -/=:Gn H", ox + 6, oy + 39);
         d.setTextColor(COL_TEXT, 0x0861);
         d.drawString("FTx: T:CQ ENT:Rep E:Ev Q:Mod", ox + 6, oy + 50);
-        d.drawString("FTx: N:Flt F:ClrTX A:DT ,//:Hz", ox + 6, oy + 61);
-        d.drawString("CW : Fn+C:View 1..4:Mac Q:Log", ox + 6, oy + 72);
+        d.drawString("FTx: N:Flt F:Clr K:Mtch A:DT", ox + 6, oy + 61);
+        d.drawString("CW : Fn+ C:Vw T:ZB R:Rec S:Sq", ox + 6, oy + 72);
         d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 83);
     }
 }
@@ -1478,6 +1478,10 @@ int ui_menu_tab_item_count(uint8_t tab) {
         case 2:  return 6;  // CW
         default: return 9;  // STA
     }
+}
+
+int ui_log_view_count() {
+    return s_log_count;
 }
 
 void ui_render_frame() {
