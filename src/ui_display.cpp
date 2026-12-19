@@ -5,6 +5,7 @@
 #include "cw_engine.h"
 #include "ft8_engine.h"
 #include "wspr_engine.h"
+#include "ssb_tx_engine.h"
 #include "storage.h"
 #include "qmx_usb_host.h"
 
@@ -417,11 +418,13 @@ static void draw_waterfall() {
             uint16_t swr  = g_app.swr_x100;
             char hdr[42];
             if (swr >= 100) {
-                snprintf(hdr, sizeof(hdr), "SSB MIC TX %02lu:%02lu/03:00 SW%u.%u",
+                snprintf(hdr, sizeof(hdr), "%s %02lu:%02lu/03:00 SW%u.%u",
+                         ssb_tx_engine_is_tone() ? "SSB 2-TONE" : "SSB MIC TX",
                          (unsigned long)(el_s / 60UL), (unsigned long)(el_s % 60UL),
                          (unsigned)(swr / 100), (unsigned)((swr % 100) / 10));
             } else {
-                snprintf(hdr, sizeof(hdr), "SSB MIC TX  %02lu:%02lu / 03:00",
+                snprintf(hdr, sizeof(hdr), "%s  %02lu:%02lu / 03:00",
+                         ssb_tx_engine_is_tone() ? "SSB 2-TONE" : "SSB MIC TX",
                          (unsigned long)(el_s / 60UL), (unsigned long)(el_s % 60UL));
             }
             s_wf_spr.setTextSize(1);
@@ -1051,7 +1054,7 @@ static void draw_decoder_ssb() {
     bool tx_rdy = g_app.uac_out_ready;
     uint16_t b_bg = tx_mic ? COL_RED : (tx_rdy ? 0x0320 : 0x0260);
     uint16_t b_fg = tx_mic ? TFT_WHITE : COL_GREEN;
-    const char* b_txt = tx_mic ? "TX MIC" : (tx_rdy ? "SSB RX" : "RX ONLY");
+    const char* b_txt = tx_mic ? (ssb_tx_engine_is_tone() ? "2-TONE" : "TX MIC") : (tx_rdy ? "SSB RX" : "RX ONLY");
     s_dec_spr.fillRoundRect(142, 4, 50, 12, 2, b_bg);
     s_dec_spr.setTextDatum(MC_DATUM);
     s_dec_spr.setTextColor(b_fg, b_bg);
@@ -1191,9 +1194,9 @@ static void draw_bottom_bar() {
             uint8_t page = (uint8_t)((now / 3000UL) % 2UL);
             s_bar_spr.setTextColor(COL_DIM, COL_BOTBAR);
             if (page == 0) {
-                s_bar_spr.drawString("1/2 SPC:PTT ,//:Tn ;/.:Stp S:SB", 3, 4);
+                s_bar_spr.drawString("1/2 SPC:PTT T:Tone ,//:Tn S:SB", 3, 4);
             } else {
-                s_bar_spr.drawString("2/2 F:Flt [/]:Mic B:Bn V:Au G:GP", 3, 4);
+                s_bar_spr.drawString("2/2 ;/.:Stp F:Flt [/]:Mic B:Bn", 3, 4);
             }
         }
     } else {
@@ -1596,7 +1599,7 @@ static void draw_overlay_contents(LovyanGFX& d, int ox, int oy, int ow, int oh) 
         d.drawString("CW : Fn+ C:Vw T:ZB R:Rec S:Sq", ox + 6, oy + 67);
         d.drawString("WSPR: T:Arm P:dBm O:Hop F:Clr", ox + 6, oy + 77);
         d.setTextColor(COL_GREEN, 0x0861);
-        d.drawString("SSB: SPC:PTT [/]:Mic S:SB F:Flt", ox + 6, oy + 87);
+        d.drawString("SSB: SPC:PTT T:2Ton [/]:Mic S:SB", ox + 6, oy + 87);
     }
 }
 

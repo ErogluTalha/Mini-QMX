@@ -944,6 +944,11 @@ static void handle_keyboard() {
             g_app.ui_dirty = true;
             return;
         }
+        if (c == 't') {
+            ssb_tx_engine_toggle_tone();
+            g_app.ui_dirty = true;
+            return;
+        }
         if (c == '[') {
             uint8_t ng = (g_app.cfg.ssb_mic_gain >= SSB_MIC_GAIN_MIN + 10)
                              ? (uint8_t)(g_app.cfg.ssb_mic_gain - 10)

@@ -8,8 +8,10 @@
 #include <M5Cardputer.h>
 #include <driver/gpio.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <freertos/task.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifndef M_PI
@@ -60,11 +62,14 @@ struct Biquad {
 
 constexpr size_t kMicChunk = 240; // 20 ms @ 12 kHz mono
 
-static volatile bool s_start_req = false;
-static volatile bool s_stop_req  = false;
+static volatile bool s_start_req  = false;
+static volatile bool s_stop_req   = false;
+static volatile bool s_tone_mode  = false;
 static bool          s_task_started = false;
+static QueueHandle_t s_mic_q      = nullptr;
 
-static int16_t s_mic_raw[kMicChunk];
+// Double ping-pong buffers for asynchronous M5Unified ES8311 DMA capture
+static int16_t s_mic_buf[2][kMicChunk];
 static float   s_mic_proc[kMicChunk];
 static float   s_zeros[kMicChunk] = {};
 
@@ -72,7 +77,16 @@ static bool is_30m_blocked(uint32_t freq_hz) {
     return (freq_hz >= 10100000UL && freq_hz <= 10150000UL);
 }
 
+static void mic_buf_ready_cb(void* args, void* data, size_t length) {
+    (void)args;
+    (void)length;
+    if (!s_mic_q) return;
+    uint8_t idx = (data == s_mic_buf[1]) ? 1 : 0;
+    xQueueSend(s_mic_q, &idx, 0);
+}
+
 static void ssb_tx_task(void* arg) {
+    (void)arg;
     Biquad hpf;
     Biquad lpf;
 
@@ -88,8 +102,11 @@ static void ssb_tx_task(void* arg) {
             is_30m_blocked(g_app.radio_freq_hz) ||
             !qmx_usb_is_cat_ready() ||
             !qmx_usb_is_uac_out_ready()) {
+            s_tone_mode = false;
             continue;
         }
+
+        const bool use_mic_hw = !s_tone_mode;
 
         // 1. Mark active so rx_audio_mon_task & waterfall immediately yield
         g_app.ssb_tx_active   = true;
@@ -98,28 +115,37 @@ static void ssb_tx_task(void* arg) {
         g_app.ui_dirty        = true;
         vTaskDelay(pdMS_TO_TICKS(30));
 
-        // 2. Switch Cardputer-Adv ES8311 half-duplex: Speaker OFF -> GPIO43/46 reset -> Mic ON
-        audio_dsp_stop_rx_monitor();
-        M5Cardputer.Speaker.stop();
-        M5Cardputer.Speaker.end();
-        vTaskDelay(pdMS_TO_TICKS(30));
-        gpio_reset_pin(GPIO_NUM_43);
-        gpio_reset_pin(GPIO_NUM_46);
-        vTaskDelay(pdMS_TO_TICKS(10));
+        // 2. If starting directly in Mic mode, switch ES8311 half-duplex: Speaker OFF -> Mic ON
+        bool mic_running = false;
+        if (use_mic_hw) {
+            audio_dsp_stop_rx_monitor();
+            M5Cardputer.Speaker.stop();
+            M5Cardputer.Speaker.end();
+            vTaskDelay(pdMS_TO_TICKS(30));
+            gpio_reset_pin(GPIO_NUM_43);
+            gpio_reset_pin(GPIO_NUM_46);
+            vTaskDelay(pdMS_TO_TICKS(10));
 
-        auto mcfg = M5Cardputer.Mic.config();
-        mcfg.sample_rate = 12000;
-        mcfg.stereo      = false;
-        M5Cardputer.Mic.config(mcfg);
-        bool mic_ok = M5Cardputer.Mic.begin();
-        if (!mic_ok) {
-            app_set_toast("ES8311 Mic Init Failed!", 2500);
-            M5Cardputer.Speaker.begin();
-            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
-            g_app.ssb_tx_active = false;
-            g_app.ssb_mic_vu    = 0.0f;
-            g_app.ui_dirty      = true;
-            continue;
+            if (s_mic_q) xQueueReset(s_mic_q);
+            auto mcfg = M5Cardputer.Mic.config();
+            mcfg.sample_rate = 12000;
+            mcfg.stereo      = false;
+            M5Cardputer.Mic.config(mcfg);
+            M5Cardputer.Mic.setBufferReleaseCallback(nullptr, mic_buf_ready_cb);
+            mic_running = M5Cardputer.Mic.begin();
+            if (!mic_running) {
+                app_set_toast("ES8311 Mic Init Failed!", 2500);
+                M5Cardputer.Mic.setBufferReleaseCallback(nullptr, nullptr);
+                M5Cardputer.Speaker.begin();
+                M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+                g_app.ssb_tx_active = false;
+                g_app.ssb_mic_vu    = 0.0f;
+                s_tone_mode         = false;
+                g_app.ui_dirty      = true;
+                continue;
+            }
+        } else {
+            audio_dsp_stop_rx_monitor();
         }
 
         // 3. Start QMX+ UAC 1.0 ISO OUT, pre-fill silence, then assert SS0; + TX;
@@ -128,28 +154,43 @@ static void ssb_tx_task(void* arg) {
             char emsg[32];
             snprintf(emsg, sizeof(emsg), "UAC OUT Err: %ld", (long)qmx_usb_get_uac_out_err());
             app_set_toast(emsg, 2800);
-            M5Cardputer.Mic.end();
-            vTaskDelay(pdMS_TO_TICKS(20));
-            M5Cardputer.Speaker.begin();
-            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+            if (mic_running) {
+                M5Cardputer.Mic.end();
+                M5Cardputer.Mic.setBufferReleaseCallback(nullptr, nullptr);
+                vTaskDelay(pdMS_TO_TICKS(20));
+                M5Cardputer.Speaker.begin();
+                M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+            }
             g_app.ssb_tx_active = false;
             g_app.ssb_mic_vu    = 0.0f;
+            s_tone_mode         = false;
             g_app.ui_dirty      = true;
             continue;
         }
 
         qmx_usb_uac_out_write_12k(s_zeros, kMicChunk);
         qmx_cat_ssb_ptt(true);
-        app_set_toast("SSB MIC TX ON (SPACE/ESC Stop)", 1800);
+        app_set_toast(s_tone_mode ? "2-TONE TX 700+1900Hz (T/ESC)" : "SSB MIC TX ON (SPC/ESC Stop)", 1800);
 
-        // 4. Configure speech bandpass (300..2700 Hz @ 12 kHz) and compressor/gate state
+        // 4. Configure speech bandpass (300..2700 Hz @ 12 kHz) and Two-Tone oscillator state
         hpf.set_hpf(12000.0f, 300.0f);
         lpf.set_lpf(12000.0f, 2700.0f);
         float raw_env   = 0.0f;
         float comp_env  = 0.0f;
         float vu_smooth = 0.0f;
 
-        // 5. Live Mic -> DSP -> UAC OUT streaming loop
+        float ph1 = 0.0f, ph2 = 0.0f;
+        const float dph1 = 2.0f * (float)M_PI * 700.0f  / 12000.0f;
+        const float dph2 = 2.0f * (float)M_PI * 1900.0f / 12000.0f;
+        TickType_t last_wake = xTaskGetTickCount();
+
+        // Prime both ping-pong DMA buffers before entering the loop
+        if (mic_running) {
+            M5Cardputer.Mic.record(s_mic_buf[0], kMicChunk, 12000, false);
+            M5Cardputer.Mic.record(s_mic_buf[1], kMicChunk, 12000, false);
+        }
+
+        // 5. Zero-gap streaming loop (Exact 20 ms chunks -> UAC OUT ring)
         while (!s_stop_req) {
             if (g_app.cfg.mode != OpMode::SSB ||
                 !qmx_usb_is_cat_ready() ||
@@ -161,59 +202,86 @@ static void ssb_tx_task(void* arg) {
                 break;
             }
 
-            if (M5Cardputer.Mic.record(s_mic_raw, kMicChunk, 12000, false)) {
-                // Clean linear pre-gain (25%=4.5x, 100%=18x, 200%=36x) — zero runaway upward boost!
-                float user_gain = ((float)g_app.cfg.ssb_mic_gain / 100.0f) * 18.0f;
-                float chunk_pk  = 0.0f;
-
+            if (s_tone_mode) {
+                // Calibrated 700 + 1900 Hz Two-Tone SSB Test Signal (0.90 full-scale PEP!)
                 for (size_t i = 0; i < kMicChunk; ++i) {
-                    float x = (float)s_mic_raw[i] * (1.0f / 32768.0f);
-                    // Speech bandpass filter (300..2700 Hz)
-                    float y = lpf.process(hpf.process(x));
-
-                    // Raw (pre-gain) envelope tracker for smooth room-noise gate
-                    float ax = fabsf(y);
-                    if (ax > raw_env) raw_env += 0.12f * (ax - raw_env);
-                    else              raw_env += 0.0015f * (ax - raw_env);
-
-                    float gate_gain = 1.0f;
-                    if (raw_env < 0.0025f) {
-                        gate_gain = 0.05f;
-                    } else if (raw_env < 0.0075f) {
-                        float t = (raw_env - 0.0025f) / (0.0075f - 0.0025f);
-                        gate_gain = 0.05f + t * 0.95f;
-                    }
-
-                    // Linear user gain + gate
-                    y *= (user_gain * gate_gain);
-
-                    // Downward-only ~3:1 speech compressor (comp_g is ALWAYS <= 1.0, never boosts quiet sounds!)
-                    float ay = fabsf(y);
-                    if (ay > comp_env) comp_env += 0.15f * (ay - comp_env);
-                    else               comp_env += 0.0015f * (ay - comp_env);
-
-                    float comp_g = 1.0f;
-                    if (comp_env > 0.45f) {
-                        float target = 0.45f + (comp_env - 0.45f) * 0.35f;
-                        comp_g = target / comp_env;
-                    }
-                    y *= comp_g;
-
-                    // Clean soft peak limiter -> linear for low/mid levels, smooth cap at 0.94
-                    y = 0.94f * tanhf(y);
-                    s_mic_proc[i] = y;
-
-                    float ap = fabsf(y);
-                    if (ap > chunk_pk) chunk_pk = ap;
+                    s_mic_proc[i] = 0.45f * sinf(ph1) + 0.45f * sinf(ph2);
+                    ph1 += dph1;
+                    ph2 += dph2;
+                    if (ph1 >= 2.0f * (float)M_PI) ph1 -= 2.0f * (float)M_PI;
+                    if (ph2 >= 2.0f * (float)M_PI) ph2 -= 2.0f * (float)M_PI;
                 }
-
-                vu_smooth = 0.55f * vu_smooth + 0.45f * (chunk_pk / 0.94f);
-                if (vu_smooth > 1.0f) vu_smooth = 1.0f;
-                g_app.ssb_mic_vu = vu_smooth;
-
+                g_app.ssb_mic_vu = 0.92f;
                 qmx_usb_uac_out_write_12k(s_mic_proc, kMicChunk);
+
+                // Drain any pending mic buffer callbacks so DMA stays alive when toggling back to Mic
+                if (mic_running && s_mic_q) {
+                    uint8_t idx = 0;
+                    while (xQueueReceive(s_mic_q, &idx, 0) == pdTRUE) {
+                        M5Cardputer.Mic.record(s_mic_buf[idx], kMicChunk, 12000, false);
+                    }
+                }
+                vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
+            } else if (mic_running && s_mic_q) {
+                uint8_t buf_idx = 0;
+                if (xQueueReceive(s_mic_q, &buf_idx, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    const int16_t* src = s_mic_buf[buf_idx];
+                    // Clean linear pre-gain (25%=4.5x, 100%=18x, 200%=36x)
+                    float user_gain = ((float)g_app.cfg.ssb_mic_gain / 100.0f) * 18.0f;
+                    float chunk_pk  = 0.0f;
+
+                    for (size_t i = 0; i < kMicChunk; ++i) {
+                        float x = (float)src[i] * (1.0f / 32768.0f);
+                        float y = lpf.process(hpf.process(x));
+
+                        // Raw (pre-gain) envelope tracker for smooth room-noise gate
+                        float ax = fabsf(y);
+                        if (ax > raw_env) raw_env += 0.12f * (ax - raw_env);
+                        else              raw_env += 0.0015f * (ax - raw_env);
+
+                        float gate_gain = 1.0f;
+                        if (raw_env < 0.0025f) {
+                            gate_gain = 0.05f;
+                        } else if (raw_env < 0.0075f) {
+                            float t = (raw_env - 0.0025f) / (0.0075f - 0.0025f);
+                            gate_gain = 0.05f + t * 0.95f;
+                        }
+
+                        y *= (user_gain * gate_gain);
+
+                        // Downward-only ~3:1 speech compressor (ALWAYS <= 1.0)
+                        float ay = fabsf(y);
+                        if (ay > comp_env) comp_env += 0.15f * (ay - comp_env);
+                        else               comp_env += 0.0015f * (ay - comp_env);
+
+                        float comp_g = 1.0f;
+                        if (comp_env > 0.45f) {
+                            float target = 0.45f + (comp_env - 0.45f) * 0.35f;
+                            comp_g = target / comp_env;
+                        }
+                        y *= comp_g;
+
+                        // Smooth peak limiter -> full-scale QMX+ PEP without hard clipping
+                        y = 0.94f * tanhf(y);
+                        s_mic_proc[i] = y;
+
+                        float ap = fabsf(y);
+                        if (ap > chunk_pk) chunk_pk = ap;
+                    }
+
+                    // Immediately re-queue this DMA buffer so capture stays gap-free
+                    M5Cardputer.Mic.record(s_mic_buf[buf_idx], kMicChunk, 12000, false);
+
+                    vu_smooth = 0.55f * vu_smooth + 0.45f * (chunk_pk / 0.94f);
+                    if (vu_smooth > 1.0f) vu_smooth = 1.0f;
+                    g_app.ssb_mic_vu = vu_smooth;
+
+                    qmx_usb_uac_out_write_12k(s_mic_proc, kMicChunk);
+                    last_wake = xTaskGetTickCount();
+                }
             } else {
-                vTaskDelay(pdMS_TO_TICKS(2));
+                // Started directly in 2-Tone mode and user pressed T -> stop cleanly
+                break;
             }
         }
 
@@ -222,11 +290,15 @@ static void ssb_tx_task(void* arg) {
         qmx_cat_ssb_ptt(false);
         qmx_usb_uac_out_stop();
 
-        M5Cardputer.Mic.end();
-        vTaskDelay(pdMS_TO_TICKS(20));
-        M5Cardputer.Speaker.begin();
-        M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+        if (mic_running) {
+            M5Cardputer.Mic.end();
+            M5Cardputer.Mic.setBufferReleaseCallback(nullptr, nullptr);
+            vTaskDelay(pdMS_TO_TICKS(20));
+            M5Cardputer.Speaker.begin();
+            M5Cardputer.Speaker.setVolume(g_app.cfg.spk_volume);
+        }
 
+        s_tone_mode         = false;
         g_app.ssb_tx_active = false;
         g_app.ssb_mic_vu    = 0.0f;
         g_app.ui_dirty      = true;
@@ -236,6 +308,9 @@ static void ssb_tx_task(void* arg) {
 } // namespace
 
 void ssb_tx_engine_init() {
+    if (!s_mic_q) {
+        s_mic_q = xQueueCreate(4, sizeof(uint8_t));
+    }
     if (!s_task_started) {
         s_task_started = true;
         xTaskCreatePinnedToCore(ssb_tx_task, "ssb_tx", 3072, nullptr, 3, nullptr, 1);
@@ -270,6 +345,8 @@ void ssb_tx_engine_stop() {
     s_start_req = false;
     if (g_app.ssb_tx_active) {
         s_stop_req = true;
+    } else {
+        s_tone_mode = false;
     }
 }
 
@@ -277,10 +354,27 @@ void ssb_tx_engine_toggle() {
     if (g_app.ssb_tx_active || s_start_req) {
         ssb_tx_engine_stop();
     } else {
+        s_tone_mode = false;
         ssb_tx_engine_start();
+    }
+}
+
+void ssb_tx_engine_toggle_tone() {
+    if (!g_app.ssb_tx_active && !s_start_req) {
+        s_tone_mode = true;
+        ssb_tx_engine_start();
+    } else if (s_tone_mode) {
+        ssb_tx_engine_stop();
+    } else {
+        s_tone_mode = true;
+        app_set_toast("2-TONE TX 700+1900Hz", 1600);
     }
 }
 
 bool ssb_tx_engine_is_active() {
     return g_app.ssb_tx_active;
+}
+
+bool ssb_tx_engine_is_tone() {
+    return g_app.ssb_tx_active && s_tone_mode;
 }
