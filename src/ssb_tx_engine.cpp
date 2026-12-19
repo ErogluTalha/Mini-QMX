@@ -159,7 +159,8 @@ static void ssb_tx_task(void* arg) {
             }
 
             if (M5Cardputer.Mic.record(s_mic_raw, kMicChunk, 12000, false)) {
-                float user_gain = ((float)g_app.cfg.ssb_mic_gain / 100.0f) * 2.2f;
+                // Cardputer-Adv ES8311 MEMS mic sits low (~-40 dBFS): apply strong clean pre-gain
+                float user_gain = ((float)g_app.cfg.ssb_mic_gain / 100.0f) * 14.0f;
                 float chunk_pk  = 0.0f;
 
                 for (size_t i = 0; i < kMicChunk; ++i) {
@@ -169,30 +170,39 @@ static void ssb_tx_task(void* arg) {
                     // Apply adjustable user Mic Gain
                     y *= user_gain;
 
-                    // Gentle speech compressor (raises soft speech, tames peaks cleanly)
+                    // Speech envelope tracker
                     float ay = fabsf(y);
                     if (ay > comp_env) {
-                        comp_env += 0.06f * (ay - comp_env);
+                        comp_env += 0.10f * (ay - comp_env);
                     } else {
-                        comp_env += 0.0005f * (ay - comp_env);
+                        comp_env += 0.0012f * (ay - comp_env);
                     }
-                    if (comp_env < 0.04f) comp_env = 0.04f;
-                    float comp_g = 0.45f / comp_env;
-                    if (comp_g > 3.5f) comp_g = 3.5f;
-                    if (comp_g < 0.35f) comp_g = 0.35f;
-                    y *= comp_g;
+                    if (comp_env < 0.012f) comp_env = 0.012f;
 
-                    // Smooth soft limiter -> cap <= 0.85 peak to protect QMX+ modulator
-                    y = (y / (1.0f + 0.65f * fabsf(y))) * 0.85f;
-                    if (y >  0.85f) y =  0.85f;
-                    if (y < -0.85f) y = -0.85f;
+                    // Smooth noise gate: keeps room hiss quiet between spoken words
+                    float gate_gain = 1.0f;
+                    if (comp_env < 0.018f) {
+                        gate_gain = 0.08f;
+                    } else if (comp_env < 0.045f) {
+                        float t = (comp_env - 0.018f) / (0.045f - 0.018f);
+                        gate_gain = 0.08f + t * 0.92f;
+                    }
+
+                    // Speech compressor -> target 0.90 peak for full QMX+ 24-bit SSB drive
+                    float comp_g = 0.90f / comp_env;
+                    if (comp_g > 8.0f) comp_g = 8.0f;
+                    if (comp_g < 0.25f) comp_g = 0.25f;
+                    y *= (comp_g * gate_gain);
+
+                    // Clean tanhf() soft clipper -> reaches 0.97 full-scale PEP without wrap-around
+                    y = 0.97f * tanhf(y * 1.15f);
                     s_mic_proc[i] = y;
 
                     float ap = fabsf(y);
                     if (ap > chunk_pk) chunk_pk = ap;
                 }
 
-                vu_smooth = 0.55f * vu_smooth + 0.45f * (chunk_pk / 0.85f);
+                vu_smooth = 0.55f * vu_smooth + 0.45f * (chunk_pk / 0.97f);
                 if (vu_smooth > 1.0f) vu_smooth = 1.0f;
                 g_app.ssb_mic_vu = vu_smooth;
 
