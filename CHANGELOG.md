@@ -11,6 +11,8 @@ Each release's compiled M5Launcher `.bin`, source snapshot, and `SHA256` checksu
 ---
 
 ## [v1.3.1.2] - 2026-12-19
+> **On-Air Hardware Verification (`19.12.2026`):** Field-tested on real **QMX+ & Cardputer-Adv** hardware — verified stable and promoted to recommended `Tested / Stable` release.
+
 ### Fixed (Isolate Startup Morse Splash from USB Host / CAT Initialization)
 - **Splash Runs Before USB Host & CAT ([src/main.cpp](src/main.cpp)):**
   - Moved `cw_engine_play_splash_callsign()` to run completely **before** `qmx_usb_host_init()` and `cat_poll_task`, and flushed keyboard state after splash so USB Host/CAT never enumerates or sends CW commands while the startup Morse intro is playing.

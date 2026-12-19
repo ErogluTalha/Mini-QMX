@@ -11,6 +11,8 @@ Her sürümün derlenmiş M5Launcher `.bin` dosyası ve `SHA256` bilgisi `releas
 ---
 
 ## [v1.3.1.2] - 2026-12-19
+> **Saha & Donanım Doğrulaması (`19.12.2026`):** Gerçek **QMX+ & Cardputer-Adv** üzerinde sahada test edilmiş ve önerilen **`Tested / Stable`** sürüm olarak doğrulanmıştır.
+
 ### Düzeltildi (Açılış Mors Ekranı USB Host / CAT Başlatmasından Ayrıldı)
 - **Açılış Mors Ekranı USB Host & CAT Öncesine Alındı ([src/main.cpp](src/main.cpp)):**
   - `cw_engine_play_splash_callsign()` çağrısı `qmx_usb_host_init()` ve `cat_poll_task` başlatılmadan tamamen **önce** çalışacak şekilde taşındı ve açılış sonrası klavye durumu temizlendi; böylece açılış Mors introsu çalarken USB Host/CAT bağlantısı kurulmaz ve hiçbir CW komutu gönderilmez.
