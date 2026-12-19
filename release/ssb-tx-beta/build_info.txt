@@ -1,7 +1,7 @@
 App      : Mini-QMX-ADV (BETA BUILD - release/latest untouched)
 Version  : v1.3.1.3-ssb-tx-beta
 Branch   : ssb-tx-beta
-Built    : 2026-12-19 16:50:33
+Built    : 2026-12-19 16:57:42
 Binary   : Mini-QMX-ADV_ssb-tx-beta.bin
-Size     : 811136 bytes (792.1 KB)
-SHA256   : 2a720a6cb96b825dba1d73ccb716f045762d6711fe5842ffb12f71f711b573a6
+Size     : 811488 bytes (792.5 KB)
+SHA256   : 637336d80fa0638b5e6e871f099acd85076d50427121b9857d59f59b6dadd962

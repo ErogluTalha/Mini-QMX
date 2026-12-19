@@ -59,6 +59,7 @@ bool     qmx_usb_is_uac_streaming();
 bool     qmx_usb_is_uac_out_ready();
 bool     qmx_usb_uac_out_start();
 void     qmx_usb_uac_out_stop();
+int32_t  qmx_usb_get_uac_out_err();
 void     qmx_usb_uac_out_write_12k(const float* samples, size_t count);
 uint32_t qmx_usb_get_sample_rate();
 uint8_t  qmx_usb_get_subframe_bytes();

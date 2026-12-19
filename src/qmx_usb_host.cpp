@@ -91,6 +91,9 @@ struct QmxUsbDev {
     uint8_t  uac_out_bitres     = 24;
     uint32_t uac_out_samplerate = 48000;
     volatile uint32_t uac_out_pkts_ok = 0;
+    bool     uac_out_claimed        = false;
+    volatile int uac_out_inflight   = 0;
+    int32_t  uac_out_claim_err      = 0;
 
     // Transfers
     usb_transfer_t* cdc_rx_xfer = nullptr;
@@ -439,6 +442,9 @@ static void fill_uac_out_xfer(usb_transfer_t* xfer) {
 }
 
 static void uac_out_xfer_cb(usb_transfer_t* xfer) {
+    if (s_usb.uac_out_inflight > 0) {
+        s_usb.uac_out_inflight = s_usb.uac_out_inflight - 1;
+    }
     if (!s_usb.uac_out_streaming || !s_usb.connected || s_usb.shutting_down || !s_usb.dev_hdl) {
         return;
     }
@@ -450,7 +456,9 @@ static void uac_out_xfer_cb(usb_transfer_t* xfer) {
     if (xfer->status != USB_TRANSFER_STATUS_NO_DEVICE &&
         xfer->status != USB_TRANSFER_STATUS_CANCELED) {
         fill_uac_out_xfer(xfer);
-        usb_host_transfer_submit(xfer);
+        if (usb_host_transfer_submit(xfer) == ESP_OK) {
+            s_usb.uac_out_inflight = s_usb.uac_out_inflight + 1;
+        }
     }
 }
 
@@ -461,23 +469,37 @@ static bool send_ctrl_req(uint8_t bmRequestType, uint8_t bRequest,
 static bool start_uac_out_stream_internal() {
     if (s_usb.uac_out_streaming) return true;
     if (!s_usb.connected || !s_usb.dev_hdl || !s_usb.has_uac_out || s_usb.uac_out_mps == 0) {
+        s_usb.uac_out_claim_err = -2;
         return false;
     }
 
-    esp_err_t e = usb_host_interface_claim(s_usb.client_hdl, s_usb.dev_hdl,
-                                           s_usb.uac_out_intf, s_usb.uac_out_alt);
-    if (e != ESP_OK) {
-        return false;
+    // Claim UAC OUT once and keep it claimed until device disconnect!
+    // Releasing mid-drain causes ESP_ERR_INVALID_STATE in ESP-IDF 5.4 and breaks next PTT.
+    if (!s_usb.uac_out_claimed) {
+        esp_err_t e = usb_host_interface_claim(s_usb.client_hdl, s_usb.dev_hdl,
+                                               s_usb.uac_out_intf, s_usb.uac_out_alt);
+        s_usb.uac_out_claim_err = (int32_t)e;
+        if (e != ESP_OK) {
+            return false;
+        }
+        s_usb.uac_out_claimed = true;
+
+        if (s_usb.uac_out_has_sr_ctl) {
+            uint8_t sr_bytes[3] = {
+                (uint8_t)(s_usb.uac_out_samplerate & 0xFF),
+                (uint8_t)((s_usb.uac_out_samplerate >> 8) & 0xFF),
+                (uint8_t)((s_usb.uac_out_samplerate >> 16) & 0xFF)
+            };
+            send_ctrl_req(0x22, 0x01, 0x0100, s_usb.uac_out_ep, sr_bytes, 3);
+        }
     }
 
-    if (s_usb.uac_out_has_sr_ctl) {
-        uint8_t sr_bytes[3] = {
-            (uint8_t)(s_usb.uac_out_samplerate & 0xFF),
-            (uint8_t)((s_usb.uac_out_samplerate >> 8) & 0xFF),
-            (uint8_t)((s_usb.uac_out_samplerate >> 16) & 0xFF)
-        };
-        send_ctrl_req(0x22, 0x01, 0x0100, s_usb.uac_out_ep, sr_bytes, 3);
+    // Wait briefly if any prior ISO OUT transfers are still draining on rapid re-PTT
+    uint32_t w0 = millis();
+    while (s_usb.uac_out_inflight > 0 && (millis() - w0) < 80) {
+        usb_host_client_handle_events(s_usb.client_hdl, pdMS_TO_TICKS(10));
     }
+    usb_host_endpoint_clear(s_usb.dev_hdl, s_usb.uac_out_ep);
 
     s_uac_out_tail  = s_uac_out_head;
     s_uac_out_prev  = 0.0f;
@@ -489,45 +511,41 @@ static bool start_uac_out_stream_internal() {
     const size_t xfer_bytes = (size_t)kUacPktsPerXfer * (size_t)s_usb.uac_out_mps;
     int started = 0;
     for (int i = 0; i < kUacNumXfers; ++i) {
-        if (s_usb.uac_out_xfers[i]) {
-            usb_host_transfer_free(s_usb.uac_out_xfers[i]);
-            s_usb.uac_out_xfers[i] = nullptr;
-        }
-        if (usb_host_transfer_alloc(xfer_bytes, kUacPktsPerXfer, &s_usb.uac_out_xfers[i]) == ESP_OK) {
-            usb_transfer_t* x = s_usb.uac_out_xfers[i];
-            x->device_handle    = s_usb.dev_hdl;
-            x->bEndpointAddress = s_usb.uac_out_ep;
-            x->callback         = uac_out_xfer_cb;
-            x->context          = nullptr;
-            fill_uac_out_xfer(x);
-            if (usb_host_transfer_submit(x) == ESP_OK) {
-                started++;
+        if (!s_usb.uac_out_xfers[i]) {
+            if (usb_host_transfer_alloc(xfer_bytes, kUacPktsPerXfer, &s_usb.uac_out_xfers[i]) != ESP_OK) {
+                continue;
             }
+        }
+        usb_transfer_t* x = s_usb.uac_out_xfers[i];
+        x->device_handle    = s_usb.dev_hdl;
+        x->bEndpointAddress = s_usb.uac_out_ep;
+        x->callback         = uac_out_xfer_cb;
+        x->context          = nullptr;
+        fill_uac_out_xfer(x);
+        if (usb_host_transfer_submit(x) == ESP_OK) {
+            s_usb.uac_out_inflight = s_usb.uac_out_inflight + 1;
+            started++;
         }
     }
 
     if (started == 0) {
         s_usb.uac_out_streaming = false;
-        usb_host_interface_release(s_usb.client_hdl, s_usb.dev_hdl, s_usb.uac_out_intf);
+        s_usb.uac_out_claim_err = -3;
         return false;
     }
+    s_usb.uac_out_claim_err = 0;
     return true;
 }
 
 static void stop_uac_out_stream_internal() {
-    if (!s_usb.uac_out_streaming && s_usb.uac_out_intf < 0) return;
     if (!s_usb.uac_out_streaming) return;
 
+    // Stop resubmission and let in-flight ISO OUT transfers drain naturally (~32 ms).
+    // Keep uac_out_intf claimed so the next PTT starts instantly and never fails claim!
     s_usb.uac_out_streaming = false;
-    if (s_usb.dev_hdl && s_usb.has_uac_out) {
-        usb_host_endpoint_halt(s_usb.dev_hdl, s_usb.uac_out_ep);
-        usb_host_endpoint_flush(s_usb.dev_hdl, s_usb.uac_out_ep);
-        for (int i = 0; i < 6; ++i) {
-            usb_host_client_handle_events(s_usb.client_hdl, pdMS_TO_TICKS(10));
-        }
-        if (s_usb.uac_out_intf >= 0) {
-            usb_host_interface_release(s_usb.client_hdl, s_usb.dev_hdl, s_usb.uac_out_intf);
-        }
+    uint32_t t0 = millis();
+    while (s_usb.uac_out_inflight > 0 && (millis() - t0) < 120) {
+        usb_host_client_handle_events(s_usb.client_hdl, pdMS_TO_TICKS(10));
     }
 }
 
@@ -595,6 +613,9 @@ static void open_qmx_device(uint8_t dev_addr) {
     s_usb.uac_pkts_ok   = 0;
     s_usb.uac_pkts_err  = 0;
     s_usb.uac_out_pkts_ok = 0;
+    s_usb.uac_out_claimed = false;
+    s_usb.uac_out_inflight = 0;
+    s_usb.uac_out_claim_err = 0;
     s_usb.uac_out_streaming = false;
     g_app.usb_connected = true;
     g_app.uac_out_ready = (s_usb.has_uac_out && s_usb.uac_out_mps > 0);
@@ -732,6 +753,11 @@ static void close_qmx_device() {
     }
     if (s_usb.has_uac && s_usb.uac_intf >= 0) {
         usb_host_interface_release(s_usb.client_hdl, s_usb.dev_hdl, s_usb.uac_intf);
+    }
+    if (s_usb.uac_out_claimed && s_usb.uac_out_intf >= 0) {
+        usb_host_interface_release(s_usb.client_hdl, s_usb.dev_hdl, s_usb.uac_out_intf);
+        s_usb.uac_out_claimed  = false;
+        s_usb.uac_out_inflight = 0;
     }
 
     usb_host_device_close(s_usb.client_hdl, s_usb.dev_hdl);
@@ -903,6 +929,10 @@ void qmx_usb_uac_out_stop() {
     xSemaphoreTake(s_usb.uac_out_op_done, 0);
     s_usb.uac_out_stop_req = true;
     xSemaphoreTake(s_usb.uac_out_op_done, pdMS_TO_TICKS(1500));
+}
+
+int32_t qmx_usb_get_uac_out_err() {
+    return s_usb.uac_out_claim_err;
 }
 
 void qmx_usb_uac_out_write_12k(const float* samples, size_t count) {

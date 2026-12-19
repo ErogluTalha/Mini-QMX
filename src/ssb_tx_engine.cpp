@@ -125,7 +125,9 @@ static void ssb_tx_task(void* arg) {
         // 3. Start QMX+ UAC 1.0 ISO OUT, pre-fill silence, then assert SS0; + TX;
         bool uac_ok = qmx_usb_uac_out_start();
         if (!uac_ok) {
-            app_set_toast("UAC OUT Claim Failed!", 2500);
+            char emsg[32];
+            snprintf(emsg, sizeof(emsg), "UAC OUT Err: %ld", (long)qmx_usb_get_uac_out_err());
+            app_set_toast(emsg, 2800);
             M5Cardputer.Mic.end();
             vTaskDelay(pdMS_TO_TICKS(20));
             M5Cardputer.Speaker.begin();
